@@ -359,3 +359,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+Development builds require Go 1.26.12 or newer, as specified in go.mod.

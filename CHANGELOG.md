@@ -6,6 +6,9 @@ follow semantic versioning once it reaches a stable API.
 
 ## [Unreleased]
 
+- **build**: require Go 1.26.12 and golang.org/x/net v0.64.0 to address
+  the current govulncheck findings.
+
 - **fix**: scope ECS retry adoption and orphan cleanup to the InfraMachine UID;
   reject ambiguous matches and reserved identity tags. Document legacy-instance
   recovery and the CCM-compatible dot providerID format.
