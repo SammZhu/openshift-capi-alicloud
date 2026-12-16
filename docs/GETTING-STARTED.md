@@ -79,9 +79,11 @@ policy and the credential modes (static AccessKey, RoleArn AssumeRole, ECS RAM
 role) are in **[RAM-POLICY.md](RAM-POLICY.md)**. Simplest for a first run:
 
 ```sh
-kubectl -n capa-system create secret generic alibaba-creds \
-  --from-literal=ALIBABA_CLOUD_ACCESS_KEY_ID=$AK \
-  --from-literal=ALIBABA_CLOUD_ACCESS_KEY_SECRET=$SK
+# Static credentials only. Prepare a protected local env file outside the repo
+# with ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
+kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
+  kubectl -n capa-system rollout restart deployment/capa-controller-manager &&
+  kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
 ```
 
 ---
@@ -111,7 +113,13 @@ The ECS receives this as user-data at boot.
 
 ## 3. Create a worker pool
 
-Set the variables (from steps 1 & 2) and render the template, then apply:
+For static manifests, follow [Quickstart](QUICKSTART.md#2-use-it-for-real)
+and choose one topology. For either path ensure CAPI can access the existing
+workload API via the `demo-kubeconfig` Secret (key `value`, label
+`cluster.x-k8s.io/cluster-name=demo`) in the same namespace. Replace `demo`
+consistently if using another cluster name.
+
+For clusterctl, set the variables (from steps 1 & 2) and render the template, then apply:
 
 ```sh
 export CLUSTER_NAME=demo NAMESPACE=default KUBERNETES_VERSION=v1.33.0

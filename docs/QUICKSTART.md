@@ -51,8 +51,8 @@ KEEP_CLUSTER=1 make demo
 kind delete cluster --name capa-smoke
 ```
 
-This is the same run as `make test-clusterctl-smoke` in CI — so a green `make
-demo` is also your local signal that a build is healthy.
+The local demo uses `make test-clusterctl-smoke`. CI also checks the static
+worker examples against a local API server with `make test-integration`.
 
 ---
 
@@ -77,24 +77,54 @@ providers:
 EOF
 clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
 
-# 2. Give the controller Alibaba credentials (AccessKey Secret or ECS RAM role) —
-#    see GETTING-STARTED.md § Authentication.
-
-# 3. Render + apply a worker pool (fill in the FILL_IN placeholders first):
-cp examples/capi-machinedeployment.yaml my-workers.yaml
-$EDITOR my-workers.yaml
-kubectl apply -f my-workers.yaml
-
-# 4. Watch real ECS workers come up:
-kubectl get alibabacloudmachines,machines -A
 ```
+
+### 2. Prepare worker bootstrap data
+
+Use a dedicated management namespace (the examples use `default`) and an unused
+cluster name (`demo`). Configure controller credentials and prepare the existing
+cluster's worker Ignition as described in [Getting started](GETTING-STARTED.md).
+Ensure CAPI has workload API access through the `demo-kubeconfig` Secret in that
+namespace. Keep kubeconfig and bootstrap data out of Git. Skip creation if the
+correct bootstrap Secret already exists.
+
+```sh
+kubectl -n default create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign
+```
+
+### 3. Choose one topology and verify before applying
+
+From the source checkout, select [one zone](../examples/capi-machinedeployment.yaml)
+or [three zones](../examples/capi-machinedeployment-multiaz.yaml). Both define the
+same cluster and shared template. Use only one file. Match the external control
+plane version, endpoint, network, instance type and RAM role to your environment.
+Review the worker-only health check and automatic remediation before applying.
+Each deployment requests one billable ECS instance.
+
+```sh
+cp examples/capi-machinedeployment.yaml my-workers.yaml
+# For three zones use examples/capi-machinedeployment-multiaz.yaml as the source instead.
+vi my-workers.yaml
+if test -s my-workers.yaml && ! grep -q FILL_IN my-workers.yaml; then
+  kubectl apply --dry-run=server --validate=strict -f my-workers.yaml &&
+    kubectl apply -f my-workers.yaml
+fi
+kubectl -n default get machinedeployments.cluster.x-k8s.io,machines.cluster.x-k8s.io,alibabacloudmachines
+```
+
+### 4. Scale one worker pool
+
+```sh
+kubectl -n default scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2
+```
+
+Use `demo-workers-b` or `demo-workers-c` for the additional zones. Track desired
+replicas in the source manifest before reapplying. Run `make test-integration`
+to check both files and interrupted provisioning locally with envtest and fake
+ECS. The first run downloads test tools and binaries.
 
 - **`clusterctl` details** (override layout, `clusterctl generate cluster`, the
   cert-manager vs OpenShift service-ca webhook paths): [CLUSTERCTL.md](CLUSTERCTL.md).
-- **Full `AlibabaCloudMachineTemplate` field reference** and multi-AZ / spot /
-  disk examples: [`examples/capi-machinedeployment.yaml`](../examples/capi-machinedeployment.yaml)
-  and the [README](../README.md#alibabacloudmachinetemplate-spec-reference).
-
 ---
 
 ## 3. Which project do I need?

@@ -218,42 +218,49 @@ webhook cert; this is what the ansible flow applies):
 kubectl apply -k config/default    # CRDs + RBAC + controller + webhooks (service-ca)
 ```
 
-### 2. Create worker user-data Secret
+### 2. Prepare worker bootstrap data
 
-Generate the worker ignition config and upload it:
+Use a dedicated management namespace (the examples use `default`) and an unused
+cluster name (`demo`). Configure controller credentials and prepare the existing
+cluster's worker Ignition as described in [Getting started](docs/GETTING-STARTED.md).
+Ensure CAPI has workload API access through the `demo-kubeconfig` Secret in that
+namespace. Keep kubeconfig and bootstrap data out of Git. Skip creation if the
+correct bootstrap Secret already exists.
 
 ```sh
-# For Agent-based install, extract the worker ignition from the installer output
-oc create secret generic worker-user-data \
-  --from-file=value=worker.ign \
-  -n openshift-cluster-api
+kubectl -n default create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign
 ```
 
-### 3. Apply a MachineDeployment
+### 3. Choose one topology and verify before applying
 
-See [`examples/capi-machinedeployment.yaml`](examples/capi-machinedeployment.yaml) for
-complete single-AZ and multi-AZ examples.
-
-Fill in all `FILL_IN` placeholders, then:
+From the source checkout, select [one zone](examples/capi-machinedeployment.yaml)
+or [three zones](examples/capi-machinedeployment-multiaz.yaml). Both define the
+same cluster and shared template. Use only one file. Match the external control
+plane version, endpoint, network, instance type and RAM role to your environment.
+Review the worker-only health check and automatic remediation before applying.
+Each deployment requests one billable ECS instance.
 
 ```sh
-# Edit the example
 cp examples/capi-machinedeployment.yaml my-workers.yaml
+# For three zones use examples/capi-machinedeployment-multiaz.yaml as the source instead.
 vi my-workers.yaml
-
-# Apply
-oc apply -f my-workers.yaml
-
-# Watch machines come up
-oc get alibabacloudmachines -A
-oc get machines -A
+if test -s my-workers.yaml && ! grep -q FILL_IN my-workers.yaml; then
+  kubectl apply --dry-run=server --validate=strict -f my-workers.yaml &&
+    kubectl apply -f my-workers.yaml
+fi
+kubectl -n default get machinedeployments.cluster.x-k8s.io,machines.cluster.x-k8s.io,alibabacloudmachines
 ```
 
-### 4. Scale workers
+### 4. Scale one worker pool
 
 ```sh
-oc scale machinedeployment CLUSTER_NAME-workers --replicas=5 -n openshift-cluster-api
+kubectl -n default scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2
 ```
+
+Use `demo-workers-b` or `demo-workers-c` for the additional zones. Track desired
+replicas in the source manifest before reapplying. Run `make test-integration`
+to check both files and interrupted provisioning locally with envtest and fake
+ECS. The first run downloads test tools and binaries.
 
 ## AlibabaCloudMachineTemplate spec reference
 
@@ -262,40 +269,39 @@ apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
 kind: AlibabaCloudMachineTemplate
 metadata:
   name: my-worker
-  namespace: openshift-cluster-api
+  namespace: default
 spec:
   template:
     spec:
       instanceType: ecs.c6.4xlarge     # required
-      imageID: m-xxxx                  # required; RHCOS custom image ID
-      regionID: cn-hangzhou            # required
+      imageID: m-xxxx                  # optional when spec.bootImageID is set on the cluster
+      regionID: cn-hangzhou            # optional, defaults to cluster region
       zoneID: cn-hangzhou-k            # optional; omit for multi-AZ failure domain
       vSwitchID: vsw-xxxx              # optional; omit for multi-AZ failure domain
       securityGroupIDs:
         - sg-xxxx                      # required; worker security group
-      ramRoleName: my-cluster-node-ram-role  # required; ECS RAM role for instance principal
+      ramRoleName: my-cluster-node-ram-role  # worker RAM role if needed
       systemDisk:
         category: cloud_essd           # cloud_essd | cloud_efficiency | cloud_ssd
-        size: 120                      # GiB; minimum 120 for OpenShift
+        size: 120                      # GiB example, size for the image and workload
       tags:
-        - key: kubernetes.io/cluster/CLUSTER_NAME
-          value: owned
+        - key: openshift-worker-pool
+          value: demo-worker
       userDataSecret:
-        name: worker-user-data         # optional/legacy fallback — Secret with key
+        name: my-worker-bootstrap         # optional/legacy fallback — Secret with key
                                        # "value" containing ignition JSON. Normally
                                        # CAPI supplies user-data via the owning
                                        # Machine's spec.bootstrap.dataSecretName, so
                                        # this can be omitted for MachineDeployment-
                                        # managed workers.
-      resourceGroupID: rg-xxxx         # optional
 ```
 
 ## Multi-AZ configuration
 
 Set `spec.failureDomains` in `AlibabaCloudCluster` and omit `zoneID`/`vSwitchID`
-from the `AlibabaCloudMachineTemplate`. CAPI will assign each Machine to a zone
-in round-robin order, and the Machine controller resolves the vSwitch from the
-cluster's failure domain list.
+from the `AlibabaCloudMachineTemplate`. Pin each deployment using
+`spec.template.spec.failureDomain` matching one zoneID. The controller resolves
+the corresponding vSwitch from the cluster.
 
 ```yaml
 # In AlibabaCloudCluster:
@@ -309,7 +315,7 @@ spec:
       vSwitchID: vsw-ccc
 ```
 
-See `examples/capi-machinedeployment.yaml` — Scenario B for the full multi-AZ example.
+See `examples/capi-machinedeployment-multiaz.yaml` for the full multi-AZ example.
 
 ## Documentation
 | Doc | What |
