@@ -287,3 +287,18 @@ func TestClusterValidateUpdate_RegionImmutable(t *testing.T) {
 		t.Fatalf("non-region update should be allowed, got %v", err)
 	}
 }
+
+func TestImmutableECSBinding(t *testing.T) {
+	for _, key := range []string{infrav1.ClusterUIDAnnotation, infrav1.VPCAnnotation} {
+		m := &infrav1.AlibabaCloudMachine{}
+		bound := m.DeepCopy()
+		bound.Annotations = map[string]string{key: "original"}
+		if len(validateMachineImmutable(m, bound)) != 0 || len(validateMachineImmutable(bound, m)) == 0 {
+			t.Fatal(key)
+		}
+		m.Annotations = map[string]string{key: "replacement"}
+		if len(validateMachineImmutable(bound, m)) == 0 {
+			t.Fatal(key)
+		}
+	}
+}

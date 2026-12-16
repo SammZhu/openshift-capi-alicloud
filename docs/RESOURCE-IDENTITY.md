@@ -1,37 +1,73 @@
-# ECS resource identity and upgrade operations
+# ECS ownership, upgrade and deletion
 
-The provider identifies an ECS by `k8s.io/cluster-api-machine-uid`, the immutable
-AlibabaCloudMachine UID. Cluster UID and namespace are also recorded as tags.
-Names and `kubernetes.io/cluster/<name>` are descriptive, not ownership proof.
-User tags cannot replace controller identity. Duplicate UID matches fail closed,
-including matches on different result pages: no first-match adoption or deletion.
+This guide describes the controller on this branch. The published v0.1.25
+image and its clusterctl assets predate the deletion guard. Deploy a reviewed
+build through the original installation method before relying on the guard.
+For a platform installation, advance the companion Ansible combination only
+after publishing the matching image and source. Do not replace machines to
+upgrade the controller.
 
-## Existing clusters
+## Before an upgrade or scale-down
 
-Upgrade the controller using your existing deployment method; the companion
-Ansible `site-post.yml` is the OpenShift entry point. Do not delete/recreate
-Machine objects as an upgrade technique. Existing instances with recorded
-`status.instanceID` or `spec.providerID` keep their normal management path.
+Use the intended management cluster context. These commands are read-only.
 
-Before upgrading, resolve any in-flight legacy creates that lost BOTH instance
-handles: a name-only ECS is deliberately not auto-adopted by the new controller.
-Verify the instance's region, VPC, cluster and Machine against cloud records;
-then restore the correct recorded handle through the normal recovery procedure.
-Never copy a UID tag onto an instance based only on its name. If a legacy create
-is still pending with no recorded handle, pause its owning Cluster while you
-perform that audit; otherwise a retry can create a replacement for an untagged
-legacy instance. New instances always receive the UID tag at creation.
+```sh
+kubectl get alibabacloudclusters -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid,REGION:.spec.region,VPC:.spec.vpcID
+kubectl get alibabacloudmachines -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid,ID:.status.instanceID,PROVIDER:.spec.providerID,REGION:.spec.regionID,SWITCH:.spec.vSwitchID
+```
 
-Deletion scans for lost-write orphans by UID even if the CAPI Machine and
-AlibabaCloudMachine have different names. An ambiguous UID query retains the
-finalizer and reports an error; investigate the cloud objects rather than
-removing the finalizer. Do not automatically adopt a legacy instance by name.
+Resolve pending legacy creates with both handles missing before resuming the
+cluster. Pause new scaling and remediation during investigation. A display
+name cannot identify a previous instance. Reconcile cloud inventory and
+creation records first. Never copy UID tags from a same-name object.
 
-## Regression checks
+On a normal reconcile the provider persists its finalizer, region and the
+`infrastructure.cluster.x-k8s.io/alicloud-cluster-uid` annotation, plus
+`infrastructure.cluster.x-k8s.io/alicloud-vpc` when available. Check these
+against the **AlibabaCloudCluster** before removing parents. The admission
+webhook prevents changing an established binding. For pre-upgrade workers
+without a binding, deletion can still resolve the referenced infrastructure
+from the CAPI Cluster label and reference while the parents exist.
 
-`go test ./pkg/client ./internal/controller ./internal/webhook/v1beta1` covers
-same-name objects in distinct namespaces, object recreation with a new UID,
-paginated ambiguous matches, reserved tags and orphan deletion by UID. These
-checks use fake cloud responses and create no ECS. For live acceptance, use two
-small worker pools in separate namespaces, verify their UID tags, scale each
-independently, and verify that deleting one leaves the other's ECS untouched.
+## Investigate blocked deletion
+
+Inspect the Ready condition and the individual instance in the correct account.
+A deletion request cannot be cancelled. Pausing normal reconcile does not stop
+an already requested deletion. Never strip the finalizer.
+
+```sh
+kubectl -n "${NS:?}" get alibabacloudmachine "${MACHINE:?}" -o yaml
+```
+
+Check the region and recorded instance ID against both dot and slash forms of
+`spec.providerID`. When both handles exist they must agree. Inspect ECS by ID
+and by `k8s.io/cluster-api-machine-uid` equal to the AlibabaCloudMachine UID.
+There must be a single live match, with matching `k8s.io/cluster-api-cluster-uid`,
+`k8s.io/cluster-api-namespace`, region and configured network IDs. A UID-only
+orphan goes through the same detail check. A failed query, duplicate, mismatch
+or missing evidence leaves the finalizer and reports `ECSDeletionBlocked`.
+Restore API access or correct the independently verified records, then wait
+for retry. After termination both lookups must clear before finalization.
+
+For an audited **legacy** ECS with none of the three identity tags, normal
+management requires both concordant handles, the original VPC and vSwitch.
+Only after checking the cloud creation history, owner, account, network, both
+handles and absence of a UID match may an administrator set the individual
+AlibabaCloudMachine annotation
+`infrastructure.cluster.x-k8s.io/verified-legacy-ecs` to
+`<AlibabaCloudMachine UID>/<ECS instance ID>`. This explicitly authorizes
+release on deletion, including any already pending deletion. Never put the
+annotation on a template. Partial tags, a different UID, absent network proof
+or conflicting handles cannot be overridden. Leave uncertain cases blocked.
+
+## Offline checks
+
+```sh
+go test ./pkg/client ./internal/controller ./internal/webhook/v1beta1
+```
+
+The tests exercise conflicting handles, duplicate and incomplete responses,
+foreign networks and identities, legacy approvals, lost writes and orphan
+recovery. The optional `make test-integration` uses envtest and simulated ECS.
+For live acceptance use two isolated worker pools, verify all tags and IDs
+before scale-down and verify the second pool retains its original instances.

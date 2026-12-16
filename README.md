@@ -121,10 +121,13 @@ Fully implemented. Handles:
   owning cluster's `spec.region` (machine RegionID is optional).
 - **providerID**: `alicloud://<region>.<instanceID>` (dot), matching the Alibaba
   CCM Node providerID exactly. Legacy slash IDs remain parseable for deletion.
-- **Ownership**: create retries and orphan deletion use the InfraMachine UID tag,
-  never the display name. See [resource identity and upgrades](docs/RESOURCE-IDENTITY.md).
-- **Delete**: resolves region from `spec.regionID` or the providerID, then
-  `StopInstance` + `DeleteInstance` (force); finalizer is removed afterward.
+- **Ownership** on this branch. The controller persists the region, infrastructure
+  cluster UID, available VPC ID and finalizer before provisioning. Adoption and
+  deletion check the UID lookup against the individual ECS record.
+- **Before scaling down**, follow the [upgrade and deletion guide](docs/RESOURCE-IDENTITY.md).
+  Conflicting IDs or missing proof block release with `ECSDeletionBlocked`.
+  Untagged legacy workers require an individual audit. These safeguards need a
+  controller built from this change. The v0.1.25 release above predates them.
 - **Status sync**: maps ECS instance status → CAPI Machine `Ready` condition,
   publishes node addresses.
 - **Failure domain resolution**: reads `Machine.spec.failureDomain`, looks up
