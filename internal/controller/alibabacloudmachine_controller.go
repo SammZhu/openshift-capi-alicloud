@@ -26,7 +26,7 @@ import (
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
-	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+
 	"sigs.k8s.io/controller-runtime/pkg/handler"
 
 	infrav1 "github.com/SammZhu/openshift-capi-alicloud/api/v1beta1"
@@ -93,13 +93,7 @@ func (r *AlibabaCloudMachineReconciler) Reconcile(ctx context.Context, req ctrl.
 		}
 	}()
 
-	// P3-CAPA.11: deletion is self-contained — reconcileDelete needs only the
-	// AlibabaCloudMachine itself (Status.InstanceID + region from Spec/
-	// providerID), not the owner Machine or Cluster.  Handle it BEFORE those
-	// lookups so the finalizer can always be removed.  Otherwise, if the owning
-	// Machine was already deleted, GetOwnerMachine errors and we never reach
-	// reconcileDelete — leaving the AlibabaCloudMachine (and its ECS) orphaned
-	// with a stuck finalizer (observed 2026-06-06 in the PR2 delete smoke).
+	// Deletion also works after parent removal using the recorded binding.
 	if !alibabaCloudMachine.DeletionTimestamp.IsZero() {
 		return r.reconcileDelete(ctx, alibabaCloudMachine)
 	}
@@ -136,6 +130,16 @@ func (r *AlibabaCloudMachineReconciler) Reconcile(ctx context.Context, req ctrl.
 		return ctrl.Result{}, fmt.Errorf("failed to get AlibabaCloudCluster: %w", err)
 	}
 
+	changed, err := prepareIdentity(alibabaCloudMachine, alibabaCluster)
+	if err != nil {
+		conditions.Set(alibabaCloudMachine, metav1.Condition{Type: clusterv1.ReadyCondition, Status: metav1.ConditionFalse, Reason: "ECSIdentityConflict", Message: err.Error()})
+		alibabaCloudMachine.Status.Ready = false
+		return ctrl.Result{}, err
+	}
+	// The deferred patch must succeed and be observed before any cloud side effects.
+	if changed && alibabaCluster.Status.Ready && (machine.Spec.Bootstrap.DataSecretName != nil || alibabaCloudMachine.Spec.UserDataSecret != nil) {
+		return ctrl.Result{RequeueAfter: time.Second}, nil
+	}
 	return r.reconcileNormal(ctx, machine, alibabaCluster, alibabaCloudMachine)
 }
 
@@ -146,8 +150,6 @@ func (r *AlibabaCloudMachineReconciler) reconcileNormal(
 	alibabaCloudMachine *infrav1.AlibabaCloudMachine,
 ) (ctrl.Result, error) {
 	log := ctrl.LoggerFrom(ctx)
-
-	controllerutil.AddFinalizer(alibabaCloudMachine, infrav1.MachineFinalizer)
 
 	if !alibabaCluster.Status.Ready {
 		log.Info("AlibabaCloudCluster is not ready yet, requeueing")
@@ -240,125 +242,6 @@ func (r *AlibabaCloudMachineReconciler) reconcileNormal(
 	alibabaCloudMachine.Status.Initialization = &infrav1.AlibabaCloudMachineInitializationStatus{Provisioned: &provisioned}
 	log.Info("AlibabaCloudMachine reconciled successfully", "instanceID", alibabaCloudMachine.Status.InstanceID)
 	return ctrl.Result{}, nil
-}
-
-func (r *AlibabaCloudMachineReconciler) reconcileDelete(ctx context.Context, alibabaCloudMachine *infrav1.AlibabaCloudMachine) (ctrl.Result, error) {
-	log := ctrl.LoggerFrom(ctx)
-	log.Info("Reconciling AlibabaCloudMachine delete")
-
-	// Resolve the ECS handle from the most durable signal available — NOT just
-	// Status.InstanceID. Status is a subresource write that can be lost to a patch
-	// conflict after RunInstances succeeds (the very lost-write race the create
-	// path guards against with adopt-by-tag). Spec.ProviderID
-	// (alicloud://<region>.<id>) is written on the same create reconcile but lands
-	// on the spec, so it survives a lost status write and still names the live ECS.
-	// Keying the "nothing provisioned" shortcut off Status.InstanceID alone orphans
-	// a billable instance whenever that single write was lost (G8).
-	instanceID := ""
-	if alibabaCloudMachine.Status.InstanceID != nil {
-		instanceID = *alibabaCloudMachine.Status.InstanceID
-	} else if alibabaCloudMachine.Spec.ProviderID != nil {
-		instanceID = providerInstanceID(*alibabaCloudMachine.Spec.ProviderID)
-	}
-
-	region, regionErr := regionFromMachine(alibabaCloudMachine)
-
-	// Neither an instance handle nor a region: createInstance persists BOTH
-	// Spec.ProviderID (carrying region and ID) AND Spec.RegionID before RunInstances,
-	// so reaching here means no instance was ever created. Nothing to clean up —
-	// safe to drop the finalizer.
-	if instanceID == "" && regionErr != nil {
-		log.Info("no ECS instance recorded and no region resolvable; nothing was provisioned, removing finalizer")
-		controllerutil.RemoveFinalizer(alibabaCloudMachine, infrav1.MachineFinalizer)
-		return ctrl.Result{}, nil
-	}
-	// We know (or suspect) an instance exists but cannot resolve its region to reach
-	// the API. Dropping the finalizer now would orphan it — keep it and requeue.
-	if regionErr != nil {
-		return ctrl.Result{}, fmt.Errorf("cannot determine region to delete instance %s: %w", instanceID, regionErr)
-	}
-
-	// Self-heal a lost Status.InstanceID write from the durable providerID so the
-	// rest of the delete flow (and deleteInstance, which reads Status.InstanceID)
-	// has a handle to act on.
-	if alibabaCloudMachine.Status.InstanceID == nil && instanceID != "" {
-		alibabaCloudMachine.Status.InstanceID = &instanceID
-	}
-
-	alibabaSDKClient, err := r.AlibabaCloudClientBuilder(r.Client, region)
-	if err != nil {
-		return ctrl.Result{}, fmt.Errorf("failed to create Alibaba Cloud client: %w", err)
-	}
-
-	// CAPI contract: the infrastructure must be actually gone before we drop the
-	// finalizer, otherwise the owning Machine (and Node) is reported deleted
-	// while a billable ECS instance lives on.  Poll DescribeInstance and only
-	// release the finalizer once the instance no longer exists.
-	var info *instanceInfo
-	if instanceID != "" {
-		info, err = r.describeInstance(ctx, alibabaSDKClient, instanceID)
-		if err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-	if info == nil {
-		// The recorded instance (if any) is gone. Before trusting that and releasing
-		// the finalizer, sweep by the durable per-machine tag: a lost InstanceID
-		// write could have left a tagged, billable ECS we never recorded (G8). This
-		// mirrors the create path's adopt-by-tag idempotency — only release the
-		// finalizer once the tag sweep is ALSO clear.
-		orphanID, sweepErr := alibabaSDKClient.FindInstanceByTag(region, alibabaClient.MachineUIDTagKey, string(alibabaCloudMachine.UID))
-		if sweepErr != nil {
-			return ctrl.Result{}, sweepErr
-		}
-		if orphanID != "" {
-			log.Info("found orphan ECS by tag (Status.InstanceID write was lost); deleting before releasing finalizer",
-				"instanceID", orphanID, "machine", alibabaCloudMachine.Name)
-			if delErr := alibabaSDKClient.DeleteECSInstance(orphanID, true); delErr != nil {
-				return ctrl.Result{}, fmt.Errorf("failed to delete orphan ECS %s: %w", orphanID, delErr)
-			}
-			// Re-describe on the next pass; do not drop the finalizer until gone.
-			return ctrl.Result{RequeueAfter: requeueAfter}, nil
-		}
-		log.Info("ECS instance is gone, removing finalizer", "instanceID", instanceID)
-		r.cleanupOffloadedIgnition(ctx, alibabaSDKClient, region, alibabaCloudMachine)
-		controllerutil.RemoveFinalizer(alibabaCloudMachine, infrav1.MachineFinalizer)
-		return ctrl.Result{}, nil
-	}
-
-	// Still present.  Surface progress on the Ready condition and keep the
-	// instance state in status for observability.
-	alibabaCloudMachine.Status.InstanceState = &info.State
-	conditions.Set(alibabaCloudMachine, metav1.Condition{
-		Type:    clusterv1.ReadyCondition,
-		Status:  metav1.ConditionFalse,
-		Reason:  "Deleting",
-		Message: fmt.Sprintf("ECS instance %s is %q; waiting for termination", instanceID, info.State),
-	})
-
-	// Issue the (force) delete unless the instance is genuinely leaving on its
-	// own.  Stopping is a transient state heading toward Stopped, and Deleted
-	// means the release is already committed and the record will vanish shortly —
-	// re-issuing DeleteInstance against either only yields IncorrectInstanceStatus
-	// noise, so we just requeue and poll.
-	//
-	// Stopped, by contrast, is a *stable* resting state on Alibaba Cloud: an
-	// instance that was force-stopped (or whose first force-delete only stopped
-	// it instead of releasing it) sits in Stopped indefinitely and never
-	// progresses to released on its own.  Stopped is also the canonical deletable
-	// state — DeleteInstance against a Stopped instance is exactly how it is
-	// released.  So Stopped MUST fall through to the delete branch; treating it as
-	// "already terminating" deadlocks the finalizer forever (the ECS is never
-	// freed and the owning Machine/Node hangs in Terminating).  See P3-CAPA.12.
-	switch info.State {
-	case infrav1.InstanceStateStopping, infrav1.InstanceStateDeleted:
-		log.Info("ECS instance is terminating, waiting", "instanceID", instanceID, "state", info.State)
-	default:
-		if err := r.deleteInstance(ctx, alibabaSDKClient, alibabaCloudMachine); err != nil {
-			return ctrl.Result{}, err
-		}
-	}
-	return ctrl.Result{RequeueAfter: requeueAfter}, nil
 }
 
 // cleanupOffloadedIgnition best-effort deletes the machine's offloaded Ignition
@@ -481,36 +364,11 @@ func (r *AlibabaCloudMachineReconciler) findOrCreateInstance(
 ) (*instanceInfo, error) {
 	log := ctrl.LoggerFrom(ctx)
 
-	if alibabaCloudMachine.Status.InstanceID != nil {
-		instanceID := *alibabaCloudMachine.Status.InstanceID
-
-		// Two fields name the instance and only one of them binds the Node:
-		// this controller reconciles against Status.InstanceID, while CAPI matches
-		// Machine.spec.providerID to Node.spec.providerID.  The webhook makes
-		// providerID immutable, so if the two ever come to disagree — a create
-		// retried after a lost status write leaves providerID on the first
-		// instance and Status.InstanceID on the second — nothing reconciles them
-		// back together.
-		//
-		// The result is the worst kind of stuck: the instance in Status is real
-		// and Running, so this controller reports Ready, while the providerID
-		// points at an instance that no longer exists, so the Node is never
-		// claimed and the MachineDeployment never converges.  Observed 2026-09-05:
-		// readyReplicas stuck at 1 of 2 for an hour, with a healthy unclaimed
-		// worker sitting in the cluster and no error reported anywhere.
-		//
-		// Fail it instead.  A Machine whose providerID can never bind is not
-		// recoverable in place — CAPI has to replace it — and saying so is far
-		// better than reporting Ready forever.
-		if alibabaCloudMachine.Spec.ProviderID != nil {
-			if pidInstance := providerInstanceID(*alibabaCloudMachine.Spec.ProviderID); pidInstance != "" && pidInstance != instanceID {
-				return nil, newTerminalError("ProviderIDInstanceMismatch",
-					fmt.Sprintf("spec.providerID names instance %s but status.instanceID is %s; "+
-						"providerID is immutable, so this machine can never bind its Node",
-						pidInstance, instanceID))
-			}
-		}
-
+	instanceID, err := recordedInstance(alibabaCloudMachine)
+	if err != nil {
+		return nil, newTerminalError("ProviderIDInstanceMismatch", err.Error())
+	}
+	if instanceID != "" {
 		info, err := r.describeInstance(ctx, alibabaSDKClient, instanceID)
 		if err != nil {
 			return nil, err
@@ -521,6 +379,15 @@ func (r *AlibabaCloudMachineReconciler) findOrCreateInstance(
 				fmt.Sprintf("ECS instance %s no longer exists", instanceID))
 		}
 
+		if info.description.HasIdentity() || alibabaCloudMachine.Annotations[ownerUID] != "" {
+			e := expectedIdentity(alibabaCloudMachine, resolveRegion(alibabaCloudMachine, alibabaCluster))
+			// Existing untagged workers retain normal management with both durable
+			// handles and the original network. Deletion requires separate approval.
+			legacy := alibabaCloudMachine.Spec.ProviderID != nil && alibabaCloudMachine.Status.InstanceID != nil
+			if err := e.Check(info.description, instanceID, legacy); err != nil {
+				return nil, err
+			}
+		}
 		// Self-heal spec.providerID. createInstance sets it on the create reconcile,
 		// but if that spec write was ever lost — e.g. it raced a Machine/MachineSet
 		// update of labels/ownerRefs on the same object — the field stays nil
@@ -603,11 +470,12 @@ func (r *AlibabaCloudMachineReconciler) maybeHardenMetadata(
 
 // instanceInfo holds normalised data about an ECS instance.
 type instanceInfo struct {
-	InstanceID string
-	State      infrav1.InstanceState
-	HostName   string
-	PrivateIP  string
-	PublicIP   string
+	description *alibabaClient.InstanceDescription
+	InstanceID  string
+	State       infrav1.InstanceState
+	HostName    string
+	PrivateIP   string
+	PublicIP    string
 }
 
 func (r *AlibabaCloudMachineReconciler) describeInstance(ctx context.Context, c alibabaClient.Client, instanceID string) (*instanceInfo, error) {
@@ -618,7 +486,7 @@ func (r *AlibabaCloudMachineReconciler) describeInstance(ctx context.Context, c 
 	if resp == nil {
 		return nil, nil
 	}
-	return &instanceInfo{
+	return &instanceInfo{description: resp,
 		InstanceID: resp.InstanceID,
 		State:      infrav1.InstanceState(resp.Status),
 		HostName:   resp.HostName,
@@ -695,6 +563,7 @@ func (r *AlibabaCloudMachineReconciler) createInstance(
 	}
 
 	resp, createErr := c.CreateECSInstance(alibabaClient.CreateInstanceParams{
+		VPCID:        clusterVPC(alibabaCluster),
 		RegionID:     region,
 		ZoneID:       alibabaCloudMachine.Spec.ZoneID,
 		InstanceType: alibabaCloudMachine.Spec.InstanceType,
@@ -733,18 +602,6 @@ func (r *AlibabaCloudMachineReconciler) createInstance(
 	alibabaCloudMachine.Spec.ProviderID = &providerID
 	alibabaCloudMachine.Status.InstanceID = &instanceID
 	alibabaCloudMachine.Status.InstanceState = &infrav1.InstanceStatePending
-	return nil
-}
-
-func (r *AlibabaCloudMachineReconciler) deleteInstance(ctx context.Context, c alibabaClient.Client, alibabaCloudMachine *infrav1.AlibabaCloudMachine) error {
-	instanceID := *alibabaCloudMachine.Status.InstanceID
-	log := ctrl.LoggerFrom(ctx)
-	log.Info("Deleting ECS instance", "instanceID", instanceID)
-
-	if err := c.DeleteECSInstance(instanceID, true); err != nil {
-		return fmt.Errorf("failed to delete ECS instance %s: %w", instanceID, err)
-	}
-	log.Info("ECS instance deleted", "instanceID", instanceID)
 	return nil
 }
 

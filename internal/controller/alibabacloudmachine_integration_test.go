@@ -251,8 +251,12 @@ func TestIntegration_Machine_Lifecycle(t *testing.T) {
 
 	phase := "Pending"
 	var created, deleted, hardenedTokens string
+	tags := map[string]string{}
 	fc := &fakeclient.FakeClient{
-		CreateECSInstanceFn: func(alibabaClient.CreateInstanceParams) (*alibabaClient.CreateInstanceResponse, error) {
+		CreateECSInstanceFn: func(params alibabaClient.CreateInstanceParams) (*alibabaClient.CreateInstanceResponse, error) {
+			for _, t := range params.Tags {
+				tags[t.Key] = t.Value
+			}
 			created = "i-e2e"
 			return &alibabaClient.CreateInstanceResponse{InstanceID: "i-e2e"}, nil
 		},
@@ -260,13 +264,25 @@ func TestIntegration_Machine_Lifecycle(t *testing.T) {
 			if phase == "" {
 				return nil, nil // ECS gone
 			}
-			return &alibabaClient.InstanceDescription{InstanceID: id, Status: phase}, nil
+			return &alibabaClient.InstanceDescription{InstanceID: id, Status: phase, Region: "cn-wulanchabu", Tags: tags}, nil
 		},
 		ModifyInstanceMetadataFn: func(_, _, tokens string, _ int) error { hardenedTokens = tokens; return nil },
-		DeleteECSInstanceFn:      func(id string, _ bool) error { deleted = id; return nil },
+		FindInstanceByTagFn: func(_, _, _ string) (string, error) {
+			if phase == "" {
+				return "", nil
+			}
+			return created, nil
+		},
+		DeleteECSInstanceFn: func(id string, _ bool) error { deleted = id; return nil },
 	}
 	r := newMachineReconciler(fc)
 
+	// Persist the deletion binding before issuing RunInstances.
+	reconcileMachine(t, r, ali)
+	bound := getMachine(t, client.ObjectKeyFromObject(ali))
+	if created != "" || bound.Annotations[ownerUID] == "" || bound.Spec.RegionID == "" || !controllerutil.ContainsFinalizer(bound, infrav1.MachineFinalizer) {
+		t.Fatal("unsafe first reconcile")
+	}
 	// 1) Create: provisions an ECS, records InstanceID + dot-form providerID, requeues (Pending).
 	reconcileMachine(t, r, ali)
 	got := getMachine(t, client.ObjectKeyFromObject(ali))
@@ -340,12 +356,16 @@ func TestIntegration_Machine_WatchHardensWhenNodeRefBindsLater(t *testing.T) {
 
 	var mu sync.Mutex
 	hardened := "" // set by the fake when the controller flips IMDS
+	tags := map[string]string{}
 	fc := &fakeclient.FakeClient{
-		CreateECSInstanceFn: func(alibabaClient.CreateInstanceParams) (*alibabaClient.CreateInstanceResponse, error) {
+		CreateECSInstanceFn: func(params alibabaClient.CreateInstanceParams) (*alibabaClient.CreateInstanceResponse, error) {
+			for _, t := range params.Tags {
+				tags[t.Key] = t.Value
+			}
 			return &alibabaClient.CreateInstanceResponse{InstanceID: "i-watch"}, nil
 		},
 		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
-			return &alibabaClient.InstanceDescription{InstanceID: id, Status: "Running"}, nil
+			return &alibabaClient.InstanceDescription{InstanceID: id, Status: "Running", Region: "cn-wulanchabu", Tags: tags}, nil
 		},
 		ModifyInstanceMetadataFn: func(_, _, tokens string, _ int) error {
 			mu.Lock()

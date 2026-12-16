@@ -7,6 +7,10 @@ import (
 )
 
 const (
+	// ClusterUIDAnnotation and VPCAnnotation bind the delete path to the original infrastructure.
+	ClusterUIDAnnotation = "infrastructure.cluster.x-k8s.io/alicloud-cluster-uid"
+	VPCAnnotation        = "infrastructure.cluster.x-k8s.io/alicloud-vpc"
+
 	// MachineFinalizer allows AlibabaCloudMachineReconciler to clean up ECS instances
 	// before removing the AlibabaCloudMachine object from the API server.
 	MachineFinalizer = "alibabacloudmachine.infrastructure.cluster.x-k8s.io"

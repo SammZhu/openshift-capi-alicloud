@@ -36,6 +36,7 @@ type DataDiskParam struct {
 
 // CreateInstanceParams holds the parameters for creating an ECS instance via CAPI.
 type CreateInstanceParams struct {
+	VPCID        string
 	RegionID     string
 	ZoneID       string
 	InstanceType string
@@ -102,8 +103,10 @@ type CreateInstanceResponse struct {
 
 // InstanceDescription is the normalised view of an ECS instance returned by DescribeInstanceByID.
 type InstanceDescription struct {
-	InstanceID string
-	Status     string
+	Region, VPC, VSwitch string
+	Tags                 map[string]string
+	InstanceID           string
+	Status               string
 	// HostName is the instance's OS hostname, which is also the name its kubelet
 	// registers the Node under.  The machine approver looks up a Machine by
 	// matching the node name against a MachineAddress of type InternalDNS, so the
@@ -316,11 +319,28 @@ func (c *alibabacloudClient) DescribeInstanceByID(instanceID string) (*InstanceD
 	if err != nil {
 		return nil, fmt.Errorf("DescribeInstances(%s): %w", instanceID, err)
 	}
+	if err := validatePage(resp); err != nil {
+		return nil, err
+	}
+	if resp.TotalCount != len(resp.Instances.Instance) || resp.TotalCount > 1 {
+		return nil, fmt.Errorf("ambiguous DescribeInstances response for %s", instanceID)
+	}
 	if len(resp.Instances.Instance) == 0 {
 		return nil, nil
 	}
 	inst := resp.Instances.Instance[0]
+	if inst.InstanceId != instanceID || inst.Status == "" {
+		return nil, fmt.Errorf("unexpected DescribeInstances result for %s", instanceID)
+	}
+	tags := map[string]string{}
+	for _, tag := range inst.Tags.Tag {
+		if _, dup := tags[tag.TagKey]; dup || tag.TagKey == "" {
+			return nil, fmt.Errorf("invalid or duplicate tag on ECS %s", instanceID)
+		}
+		tags[tag.TagKey] = tag.TagValue
+	}
 	desc := &InstanceDescription{
+		Region: inst.RegionId, VPC: inst.VpcAttributes.VpcId, VSwitch: inst.VpcAttributes.VSwitchId, Tags: tags,
 		InstanceID: inst.InstanceId,
 		Status:     inst.Status,
 		HostName:   inst.HostName,
@@ -440,6 +460,7 @@ func (c *alibabacloudClient) FindInstanceByTag(region, key, value string) (strin
 	req.Tag = &[]ecs.DescribeInstancesTag{{Key: key, Value: value}}
 	req.PageSize = requests.NewInteger(100)
 	found := ""
+	total, seen := -1, 0
 	for page := 1; ; page++ {
 		req.PageNumber = requests.NewInteger(page)
 		var resp *ecs.DescribeInstancesResponse
@@ -447,16 +468,32 @@ func (c *alibabacloudClient) FindInstanceByTag(region, key, value string) (strin
 		if err != nil {
 			return "", fmt.Errorf("DescribeInstances by identity tag: %w", err)
 		}
+		if err := validatePage(resp); err != nil {
+			return "", err
+		}
+		if total < 0 {
+			total = resp.TotalCount
+		}
+		if resp.TotalCount != total || (resp.PageNumber != 0 && resp.PageNumber != page) {
+			return "", fmt.Errorf("inconsistent ECS pagination")
+		}
+		seen += len(resp.Instances.Instance)
 		for _, inst := range resp.Instances.Instance {
+			if inst.InstanceId == "" || inst.Status == "" {
+				return "", fmt.Errorf("incomplete ECS match")
+			}
 			if inst.Status == "Deleted" {
 				continue
 			}
-			if found != "" && found != inst.InstanceId {
+			if found != "" {
 				return "", fmt.Errorf("multiple ECS instances match %s=%s; refusing automatic adoption or deletion", key, value)
 			}
 			found = inst.InstanceId
 		}
 		if page*100 >= resp.TotalCount {
+			if seen != total {
+				return "", fmt.Errorf("incomplete ECS identity result")
+			}
 			break
 		}
 	}
@@ -507,6 +544,14 @@ func (c *alibabacloudClient) CreateECSInstance(params CreateInstanceParams) (*Cr
 		return nil, err
 	}
 	if existing != "" {
+		i, err := c.DescribeInstanceByID(existing)
+		if err != nil {
+			return nil, err
+		}
+		expected := ECSIdentity{MachineUID: uid, ClusterUID: tagValue(params.Tags, ClusterUIDTagKey), Namespace: tagValue(params.Tags, MachineNamespaceTagKey), Region: params.RegionID, VPC: params.VPCID, VSwitch: params.VSwitchID}
+		if err := expected.Check(i, existing, false); err != nil {
+			return nil, err
+		}
 		klog.Infof("adopting existing ECS instance %s for machine UID %s", existing, uid)
 		metrics.ObserveInstanceOp("adopt", nil)
 		return &CreateInstanceResponse{InstanceID: existing}, nil

@@ -424,6 +424,8 @@ func TestReconcile_ClusterNotReady_Requeues(t *testing.T) {
 		},
 	}
 
+	aliMachine.UID = "uid"
+	aliCluster.UID = "cluster"
 	scheme := newTestScheme(t)
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithRuntimeObjects(cluster, aliCluster, machine, aliMachine).
@@ -552,6 +554,7 @@ func machineWithInstance(id string) *infrav1.AlibabaCloudMachine {
 		Spec:       infrav1.AlibabaCloudMachineSpec{RegionID: "cn-hangzhou"},
 		Status:     infrav1.AlibabaCloudMachineStatus{InstanceID: &id},
 	}
+	bindTestOwner(m)
 	controllerutil.AddFinalizer(m, infrav1.MachineFinalizer)
 	return m
 }
@@ -576,8 +579,9 @@ func TestReconcileDelete_NoInstanceID_RemovesFinalizer(t *testing.T) {
 func TestReconcileDelete_StillRunning_IssuesDeleteAndRequeues(t *testing.T) {
 	deleteCalls := 0
 	fakeECS := &fakeclient.FakeClient{
+		FindInstanceByTagFn: foundID("i-run"),
 		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
-			return &alibabaClient.InstanceDescription{InstanceID: id, Status: string(infrav1.InstanceStateRunning)}, nil
+			return ownedInstance(id, string(infrav1.InstanceStateRunning)), nil
 		},
 		DeleteECSInstanceFn: func(id string, force bool) error {
 			deleteCalls++
@@ -608,8 +612,9 @@ func TestReconcileDelete_StillRunning_IssuesDeleteAndRequeues(t *testing.T) {
 func TestReconcileDelete_Stopping_DoesNotReDelete(t *testing.T) {
 	deleteCalls := 0
 	fakeECS := &fakeclient.FakeClient{
+		FindInstanceByTagFn: foundID("i-stopping"),
 		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
-			return &alibabaClient.InstanceDescription{InstanceID: id, Status: string(infrav1.InstanceStateStopping)}, nil
+			return ownedInstance(id, string(infrav1.InstanceStateStopping)), nil
 		},
 		DeleteECSInstanceFn: func(id string, force bool) error { deleteCalls++; return nil },
 	}
@@ -639,8 +644,9 @@ func TestReconcileDelete_Stopping_DoesNotReDelete(t *testing.T) {
 func TestReconcileDelete_Stopped_IssuesDelete(t *testing.T) {
 	deleteCalls := 0
 	fakeECS := &fakeclient.FakeClient{
+		FindInstanceByTagFn: foundID("i-stopped"),
 		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
-			return &alibabaClient.InstanceDescription{InstanceID: id, Status: string(infrav1.InstanceStateStopped)}, nil
+			return ownedInstance(id, string(infrav1.InstanceStateStopped)), nil
 		},
 		DeleteECSInstanceFn: func(id string, force bool) error {
 			deleteCalls++
@@ -757,7 +763,8 @@ func TestReconcile_DeleteWithoutOwnerMachine_RemovesFinalizer(t *testing.T) {
 		Spec:   infrav1.AlibabaCloudMachineSpec{RegionID: "cn-hangzhou"},
 		Status: infrav1.AlibabaCloudMachineStatus{InstanceID: &id},
 	}
-	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(acm).Build()
+	bindTestOwner(acm)
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(acm).WithObjects(acm).Build()
 	// ECS already gone → reconcileDelete confirms termination and drops finalizer.
 	fakeECS := &fakeclient.FakeClient{
 		DescribeInstanceByIDFn: func(string) (*alibabaClient.InstanceDescription, error) { return nil, nil },
@@ -794,17 +801,19 @@ func TestReconcile_Delete_LostInstanceID_RecoversFromProviderID(t *testing.T) {
 		// Status.InstanceID intentionally nil (lost write); providerID is durable.
 		Spec: infrav1.AlibabaCloudMachineSpec{ProviderID: &pid},
 	}
+	bindTestOwner(acm)
 	k8sClient := fake.NewClientBuilder().WithScheme(scheme).
 		WithStatusSubresource(&infrav1.AlibabaCloudMachine{}).
 		WithObjects(acm).Build()
 
 	var deleted string
 	fakeECS := &fakeclient.FakeClient{
+		FindInstanceByTagFn: foundID("i-leak01"),
 		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
 			if id != "i-leak01" {
 				t.Errorf("describe id = %q, want i-leak01 (recovered from providerID)", id)
 			}
-			return &alibabaClient.InstanceDescription{InstanceID: id, Status: "Running"}, nil
+			return ownedInstance(id, "Running"), nil
 		},
 		DeleteECSInstanceFn: func(id string, _ bool) error { deleted = id; return nil },
 	}
@@ -844,10 +853,16 @@ func TestReconcile_Delete_TagSweepCatchesOrphan(t *testing.T) {
 		// tag is the last handle on the billable instance.
 		Spec: infrav1.AlibabaCloudMachineSpec{RegionID: "cn-hangzhou"},
 	}
-	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithObjects(acm).Build()
+	bindTestOwner(acm)
+	k8sClient := fake.NewClientBuilder().WithScheme(scheme).WithStatusSubresource(acm).WithObjects(acm).Build()
 
 	var deleted, sweepKey, sweepVal string
 	fakeECS := &fakeclient.FakeClient{
+		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
+			i := ownedInstance(id, "Running")
+			i.Tags[alibabaClient.MachineUIDTagKey] = string(acm.UID)
+			return i, nil
+		},
 		FindInstanceByTagFn: func(_, key, value string) (string, error) {
 			sweepKey, sweepVal = key, value
 			return "i-tagged-orphan", nil
