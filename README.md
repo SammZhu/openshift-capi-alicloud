@@ -1,5 +1,10 @@
 # openshift-capi-alicloud
 
+[Release v0.1.25](https://github.com/SammZhu/openshift-capi-alicloud/releases/tag/v0.1.25)
+ships `quay.io/samzhu/openshift-capi-alicloud:v0.1.25` for Linux amd64 and
+three clusterctl assets. Before upgrading, [audit unfinished ECS creates](docs/RESOURCE-IDENTITY.md).
+OpenShift installations should use the reviewed Ansible combination.
+
 A [Cluster API (CAPI)](https://cluster-api.sigs.k8s.io/) **infrastructure
 provider for Alibaba Cloud**. It manages the lifecycle of Alibaba Cloud ECS
 worker machines — create, scale, multi-AZ spread, health remediation, delete —
@@ -188,14 +193,16 @@ cluster; installs cert-manager + CAPI core automatically):
 
 ```sh
 # Tell clusterctl where to find this provider (released artifacts on GitHub):
-cat >> ~/.cluster-api/clusterctl.yaml <<'EOF'
+# Use a dedicated config so existing providers remain untouched.
+mkdir -p "$HOME/.cluster-api"
+cat > "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" <<'EOF'
 providers:
   - name: alibabacloud
-    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/latest/download/infrastructure-components.yaml
+    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.25/infrastructure-components.yaml
     type: InfrastructureProvider
 EOF
 
-clusterctl init --infrastructure alibabacloud
+clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25
 ```
 
 See [docs/CLUSTERCTL.md](docs/CLUSTERCTL.md) for the override layout, generating a

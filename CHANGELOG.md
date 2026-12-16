@@ -6,6 +6,13 @@ follow semantic versioning once it reaches a stable API.
 
 ## [Unreleased]
 
+## [v0.1.25] — 2026-12-16
+
+- Audit legacy creates missing both instance handles before upgrading. See
+  [resource identity](docs/RESOURCE-IDENTITY.md).
+- Update Prometheus client to v1.25.0, allow serving certificate renewal for
+  existing cluster members and propose platform updates for review.
+
 - **build**: require Go 1.26.12 and golang.org/x/net v0.64.0 to address
   the current govulncheck findings.
 
