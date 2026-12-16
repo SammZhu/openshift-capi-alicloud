@@ -25,7 +25,7 @@ admission → the external control plane reconciles → the machine reaches the
 Alibaba SDK. **Hermetic: dummy credentials, nothing is provisioned in the cloud.**
 
 **Prerequisites** (all `brew install …` on macOS): `kind`, `clusterctl` (≥ v1.11),
-`kubectl`, `python3`, and a container runtime — Docker if present, otherwise
+`kubectl`, `python3`, PyYAML, and a container runtime — Docker if present, otherwise
 Podman (bump the Podman machine to ≥ 4 GiB).
 
 ```sh
@@ -47,10 +47,13 @@ Want to poke at the cluster afterwards instead of tearing it down:
 
 ```sh
 KEEP_CLUSTER=1 make demo
-# ... explore ...
+export KUBECONFIG="$(mktemp)"
+kind get kubeconfig --name capa-smoke > "$KUBECONFIG"
+kubectl get clusters.cluster.x-k8s.io -A
 kind delete cluster --name capa-smoke
 ```
 
+CI loads the commit image into kind with zero workers and skips the SDK stage.
 The local demo uses `make test-clusterctl-smoke`. CI also checks the static
 worker examples against a local API server with `make test-integration`.
 

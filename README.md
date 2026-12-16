@@ -4,6 +4,10 @@
 ships `quay.io/samzhu/openshift-capi-alicloud:v0.1.26` for Linux amd64 and
 three clusterctl assets. Before upgrading, [audit unfinished ECS creates](docs/RESOURCE-IDENTITY.md).
 OpenShift installations should use the reviewed Ansible combination.
+Release proposals include the pushed linux/amd64 digest. CI runs envtest
+and [installs the commit image with clusterctl on kind](docs/CLUSTERCTL.md#kind-smoke-verifies-this-install-path)
+with zero workers. For a local check use `SMOKE_WORKERS=0 make test-clusterctl-smoke`
+with the released image. Neither check validates live ECS operations.
 
 A [Cluster API (CAPI)](https://cluster-api.sigs.k8s.io/) **infrastructure
 provider for Alibaba Cloud**. It manages the lifecycle of Alibaba Cloud ECS

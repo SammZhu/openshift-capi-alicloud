@@ -45,9 +45,13 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # CAPA_VERSION (label + image tag) or CAPA_IMAGE (full ref). Falls back to a
 # pinned tag when the checkout has no tags (e.g. a shallow CI clone).
 default_version="$(git -C "$here" tag -l 'v*' --sort=-v:refname 2>/dev/null | head -1)"
-VERSION="${CAPA_VERSION:-${default_version:-v0.1.24}}"
+VERSION="${CAPA_VERSION:-${default_version:-v0.1.26}}"
 CAPA_IMAGE="${CAPA_IMAGE:-quay.io/samzhu/openshift-capi-alicloud:${VERSION}}"
 work="$(mktemp -d)"
+created=0
+export KUBECONFIG="$work/kubeconfig"
+workers="${SMOKE_WORKERS:-1}"
+[[ "$workers" =~ ^[01]$ ]] || { echo "SMOKE_WORKERS must be 0 or 1"; exit 2; }
 ovr="$work/repo/infrastructure-alibabacloud/${VERSION}"
 cfg="$work/clusterctl.yaml"
 fail=0
@@ -59,7 +63,9 @@ ok()    { green "  PASS: $*"; }
 bad()   { red   "  FAIL: $*"; fail=1; }
 
 cleanup() {
-  if [ "${KEEP_CLUSTER:-0}" = "1" ]; then
+  if [ "$created" = 0 ]; then
+    :
+  elif [ "${KEEP_CLUSTER:-0}" = "1" ]; then
     echo "KEEP_CLUSTER=1 — leaving kind cluster '$CLUSTER' up. Delete with: kind delete cluster --name $CLUSTER"
   else
     kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
@@ -108,14 +114,21 @@ ALIBABA_RAM_ROLE_NAME: capa-smoke-role
 ALIBABA_INSTANCE_TYPE: ecs.g7.xlarge
 CONTROL_PLANE_ENDPOINT_HOST: 10.0.0.1
 CONTROL_PLANE_ENDPOINT_PORT: "6443"
-WORKER_MACHINE_COUNT: "1"
+WORKER_MACHINE_COUNT: "${workers}"
 WORKER_BOOTSTRAP_SECRET: ${WORKER_BOOTSTRAP_SECRET}
 EOF
 
 # ---- kind management cluster ----------------------------------------------
 step "Create kind management cluster '$CLUSTER'"
-kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
-kind create cluster --name "$CLUSTER" --wait 120s
+clusters="$(kind get clusters)"
+if grep -Fxq "$CLUSTER" <<<"$clusters"; then
+  red "Cluster already exists, choose a different CLUSTER"; exit 2
+fi
+kind create cluster --name "$CLUSTER" --kubeconfig "$KUBECONFIG" --wait 120s
+created=1
+if [[ "${CAPA_LOAD_LOCAL:-0}" == 1 ]]; then
+  kind load docker-image "$CAPA_IMAGE" --name "$CLUSTER"
+fi
 kubectl cluster-info --context "kind-$CLUSTER" >/dev/null
 
 # ---- pre-create namespace + the creds Secret the manager needs -------------
@@ -136,7 +149,7 @@ kubectl -n "$PROVIDER_NS" create secret generic alibaba-creds \
 # then issues capa-webhook-server-cert from our Certificate and injects the
 # caBundle into both webhook configs (the service-ca/self-sign dance is gone).
 step "clusterctl init --infrastructure alibabacloud"
-clusterctl init --config "$cfg" --infrastructure "alibabacloud:${VERSION}"
+clusterctl init --core cluster-api:v1.12.7 --bootstrap kubeadm:v1.12.7 --control-plane kubeadm:v1.12.7 --config "$cfg" --infrastructure "alibabacloud:${VERSION}"
 
 # ---- [install] assertion ---------------------------------------------------
 step "[install] provider controller Available"
@@ -234,6 +247,10 @@ fi
 if [ "$cl_infra" = "true" ]; then ok "Cluster.status.initialization.infrastructureProvisioned=true (AlibabaCloudCluster contract OK)"; else bad "infrastructureProvisioned not true (got '${cl_infra:-<empty>}')"; fi
 
 # ---- [cloud-call] machine reaches the Alibaba client and fails on dummy AK --
+if [[ "$workers" == 0 ]]; then
+  replicas="$(kubectl -n "$WORKLOAD_NS" get machinedeployments.cluster.x-k8s.io -o jsonpath='{.items[*].spec.replicas}')"
+  [[ "$replicas" == 0 ]] && ok "zero workers admitted" || bad "unexpected worker count: $replicas"
+else
 step "[cloud-call] AlibabaCloudMachine hits the cloud SDK and fails on dummy creds"
 deadline=$((SECONDS+150)); hit=""
 pat='InvalidAccessKeyId|SignatureDoesNotMatch|Forbidden.RAM|NoPermission|access key|AccessKey|credential|denied|RunInstances|invalid|Specified|cloud'
@@ -250,6 +267,8 @@ if [ -n "$hit" ]; then ok "controller reached cloud client and errored on dummy 
   bad "did not observe the expected cloud-call failure"
 fi
 if [ "${crash:-0}" -ge 1 ]; then ok "controller still Available (no crashloop): availableReplicas=$crash"; else bad "controller not Available after cloud errors (availableReplicas=${crash:-0})"; fi
+
+fi
 
 # ---- summary ---------------------------------------------------------------
 step "Summary"

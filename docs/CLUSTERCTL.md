@@ -107,6 +107,21 @@ real Alibaba creds and no ECS provisioned**. It:
 6. the derived `AlibabaCloudMachine` reaches the Alibaba SDK and fails on the dummy
    creds without crashlooping (proves the path, not real provisioning).
 
+CI uses kind v0.30.0, clusterctl and CAPI providers v1.12.7. Reproduce on Linux
+amd64 with Docker, Go, kubectl and Python 3 with PyYAML from the repository root.
+The local image stays in Docker and kind. Zero replicas skip the SDK assertion.
+Downloads of tools, manifests and base images require network access.
+
+```sh
+CGO_ENABLED=0 go build -o bin/manager-linux-amd64 ./cmd/main.go
+docker build -t localhost/capa:smoke .
+CAPA_IMAGE=localhost/capa:smoke CAPA_LOAD_LOCAL=1 SMOKE_WORKERS=0 make test-clusterctl-smoke
+```
+
+The test isolates kubeconfig and refuses an existing cluster name. After a
+release, check the candidate's `release_digest` against the linux/amd64 child
+of the published index before approving the installer version lock.
+
 Requires `kind` + `clusterctl` (>=v1.11 for the v1beta2 contract) + a container
 runtime (docker, else podman with `KIND_EXPERIMENTAL_PROVIDER=podman` and the
 machine bumped to ≥4GiB). `KEEP_CLUSTER=1` leaves the cluster up for debugging.

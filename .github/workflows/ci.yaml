@@ -55,10 +55,42 @@ jobs:
           go install golang.org/x/vuln/cmd/govulncheck@latest
           "$(go env GOPATH)/bin/govulncheck" ./...
 
+  clusterctl-smoke:
+    name: clusterctl install and admission (kind)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - name: Install pinned kind and clusterctl
+        run: |
+          curl -fsSL --retry 3 -o kind https://github.com/kubernetes-sigs/kind/releases/download/v0.30.0/kind-linux-amd64
+          curl -fsSL --retry 3 -o clusterctl https://github.com/kubernetes-sigs/cluster-api/releases/download/v1.12.7/clusterctl-linux-amd64
+          echo '517ab7fc89ddeed5fa65abf71530d90648d9638ef0c4cde22c2c11f8097b8889  kind' | sha256sum -c -
+          echo '6da460460a9b4b28de70c8c2bdbc8c87ba6595b83104e0ae8152cf9a11e468d8  clusterctl' | sha256sum -c -
+          sudo install -m 0755 kind clusterctl /usr/local/bin/
+          python3 -m pip install PyYAML
+      - name: Exercise this checkout without provisioning workers
+        env:
+          CAPA_IMAGE: localhost/capa:${{ github.sha }}
+          CAPA_LOAD_LOCAL: "1"
+          SMOKE_WORKERS: "0"
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          CGO_ENABLED=0 go build -o bin/manager-linux-amd64 ./cmd/main.go
+          docker build -t "$CAPA_IMAGE" .
+          make test-clusterctl-smoke
+
   cross-compile:
     name: Cross-compile Linux amd64 binary
     runs-on: ubuntu-latest
-    needs: build-test
+    needs: [build-test, clusterctl-smoke]
 
     steps:
       - uses: actions/checkout@v7
@@ -88,6 +120,8 @@ jobs:
     name: Build container image
     runs-on: ubuntu-latest
     needs: cross-compile
+    outputs:
+      digest: ${{ steps.publish.outputs.digest }}
     # Push to registry on:
     #   - main branch commit  → tagged as the short SHA + :latest
     #   - v* tag push         → tagged as the tag name (e.g. :v0.1.2)
@@ -137,6 +171,7 @@ jobs:
       # check down into bash so the step always runs and silently no-ops when
       # the registry credentials are not configured (forks, etc).
       - name: Push container image
+        id: publish
         env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
@@ -146,7 +181,17 @@ jobs:
             exit 0
           fi
           echo "$REGISTRY_PASSWORD" | docker login quay.io -u "$REGISTRY_USER" --password-stdin
-          docker push ${{ steps.tag.outputs.image }}
+          image="${{ steps.tag.outputs.image }}"
+          docker push "$image" | tee "$RUNNER_TEMP/push.log"
+          root=$(awk '/digest: sha256:/ {print $3}' "$RUNNER_TEMP/push.log")
+          [[ "$root" =~ ^sha256:[0-9a-f]{64}$ ]]
+          docker buildx imagetools inspect "${image%:*}@$root" --raw > "$RUNNER_TEMP/manifest.json"
+          digest=$(jq -er --arg root "$root" 'if has("manifests") then
+            [.manifests[] | select(.platform.os=="linux" and .platform.architecture=="amd64") | .digest]
+            | if length==1 then .[0] else error("ambiguous amd64 manifest") end
+            else $root end' "$RUNNER_TEMP/manifest.json")
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
           docker push quay.io/samzhu/openshift-capi-alicloud:latest
 
   sync-deploy-tag:
@@ -181,10 +226,11 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
           RELEASE_SHA: ${{ github.sha }}
+          RELEASE_DIGEST: ${{ needs.container-build.outputs.digest }}
         run: |
           python3 -m pip install ansible-core
           ansible-playbook -i localhost, ansible/playbooks/propose-component.yml \
-            -e component=capa -e "release_tag=$TAG" -e "release_sha=$RELEASE_SHA"
+            -e component=capa -e "release_tag=$TAG" -e "release_sha=$RELEASE_SHA" -e "release_digest=$RELEASE_DIGEST"
 
       - name: Open a draft for combination testing
         if: steps.guard.outputs.ok == 'true'
