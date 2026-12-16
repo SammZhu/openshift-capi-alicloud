@@ -1,11 +1,11 @@
 # ECS ownership, upgrade and deletion
 
-This guide describes the controller on this branch. The published v0.1.25
-image and its clusterctl assets predate the deletion guard. Deploy a reviewed
-build through the original installation method before relying on the guard.
-For a platform installation, advance the companion Ansible combination only
-after publishing the matching image and source. Do not replace machines to
-upgrade the controller.
+The v0.1.26 controller adds the deletion checks described here. For an upgrade
+from v0.1.25 or earlier, complete the inventory below before deploying the
+new controller through the original installation method. For OpenShift,
+use the [matching Ansible combination](https://github.com/SammZhu/alibaba-openshift/blob/main/docs/PLATFORM-VERSIONS.md).
+Confirm the running controller image and rollout before scaling down.
+Do not replace machines to upgrade the controller.
 
 ## Before an upgrade or scale-down
 

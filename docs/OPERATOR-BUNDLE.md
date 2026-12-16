@@ -8,7 +8,7 @@ until the operator is proven on a live cluster (the hosted pipeline deploys it).
 > **Do not submit the PR yet.** This bundle is content/packaging; on-cluster
 > behavior is validated separately (B2/#69 + hardening). Submit after that passes.
 
-The separate v0.1.25 provider release publishes the controller image and
+The separate v0.1.26 provider release publishes the controller image and
 clusterctl assets. The OLM bundle below retains its own release cycle.
 
 ## Layout

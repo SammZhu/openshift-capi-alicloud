@@ -28,7 +28,7 @@ Render the clusterctl artifacts (use `make release`, which selects `config/clust
 ```
 make release   # -> out/{infrastructure-components,metadata,cluster-template}.yaml
 # bake a real controller image (clusterctl has no ansible sed step):
-#   CAPA_IMAGE=quay.io/samzhu/openshift-capi-alicloud:v0.1.25 make release
+#   CAPA_IMAGE=quay.io/samzhu/openshift-capi-alicloud:v0.1.26 make release
 # under the hood: CAPA_KUSTOMIZE_DIR=config/clusterctl hack/gen-clusterctl-components.sh
 ```
 
@@ -45,11 +45,11 @@ Point clusterctl at the artifacts via a provider entry + the overrides tree:
 ```yaml
 providers:
   - name: alibabacloud
-    url: file:///home/you/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.25/infrastructure-components.yaml
+    url: file:///home/you/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.26/infrastructure-components.yaml
     type: InfrastructureProvider
 ```
 
-`~/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.25/`
+`~/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.26/`
 ```
 infrastructure-components.yaml   # from step 1
 metadata.yaml                    # repo root
@@ -61,7 +61,7 @@ cluster-template.yaml            # templates/cluster-template.yaml
 ```
 # Cluster API core must already be present (we self-bundle it via 08a, or use
 # clusterctl init's core provider on a management cluster).
-clusterctl init --infrastructure alibabacloud
+clusterctl init --config "$HOME/.cluster-api/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26
 
 # Provider Secret (AK/SK) as usual:
 kubectl -n capa-system create secret generic alibaba-creds \
@@ -69,7 +69,7 @@ kubectl -n capa-system create secret generic alibaba-creds \
   --from-literal=ALIBABA_CLOUD_ACCESS_KEY_SECRET=$SK
 
 # Generate a worker pool (variables below) and apply:
-clusterctl generate cluster caworkers --infrastructure alibabacloud \
+clusterctl generate cluster caworkers --config "$HOME/.cluster-api/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26 \
   --kubernetes-version v1.33.0 | kubectl apply -f -
 ```
 
