@@ -30,9 +30,9 @@ plane on top of an externally-installed control plane).
 
 ## Compatibility
 
-| This provider | CAPI contract | CAPI core (vendored) | Kubernetes (tested) | clusterctl |
+| This provider | CAPI contract | CAPI library (go.mod) | Kubernetes (tested) | clusterctl |
 |---|---|---|---|---|
-| `v0.1.x` | `v1beta2` | `v1.12.7` | 1.31 – 1.33 | ≥ `v1.11` |
+| `v0.1.x` | `v1beta2` | `v1.12.11` | 1.31 – 1.33 | ≥ `v1.11` |
 
 Webhook serving certificates are issued by **cert-manager** on vanilla Kubernetes
 (the `clusterctl` artifacts; `clusterctl init` installs cert-manager) or by
