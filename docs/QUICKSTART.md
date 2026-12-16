@@ -63,13 +63,15 @@ The condensed path:
 ```sh
 # 1. Point clusterctl at the released provider artifacts and install it
 #    (clusterctl pulls in cert-manager + CAPI core automatically):
-cat >> ~/.cluster-api/clusterctl.yaml <<'EOF'
+# Use a dedicated config so existing providers remain untouched.
+mkdir -p "$HOME/.cluster-api"
+cat > "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" <<'EOF'
 providers:
   - name: alibabacloud
-    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/latest/download/infrastructure-components.yaml
+    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.25/infrastructure-components.yaml
     type: InfrastructureProvider
 EOF
-clusterctl init --infrastructure alibabacloud
+clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25
 
 # 2. Give the controller Alibaba credentials (AccessKey Secret or ECS RAM role) —
 #    see GETTING-STARTED.md § Authentication.

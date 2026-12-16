@@ -11,7 +11,7 @@ This provider ships the three artifacts `clusterctl` needs:
 > Positioning: we are a **day-2 worker / externally-managed control plane** provider.
 > `clusterctl` here installs the provider and generates worker-pool manifests; the
 > OCP control plane itself is installed out-of-band (Assisted Installer + ROS). The
-> primary supported install path remains the ansible flow (`08-deploy-post-install`);
+> primary supported install path remains the ansible flow (`site-post.yml`);
 > clusterctl is the CAPI-native alternative entrypoint.
 
 ## 1. Generate the components
@@ -28,7 +28,7 @@ Render the clusterctl artifacts (use `make release`, which selects `config/clust
 ```
 make release   # -> out/{infrastructure-components,metadata,cluster-template}.yaml
 # bake a real controller image (clusterctl has no ansible sed step):
-#   CAPA_IMAGE=quay.io/samzhu/openshift-capi-alicloud:v0.1.23 make release
+#   CAPA_IMAGE=quay.io/samzhu/openshift-capi-alicloud:v0.1.25 make release
 # under the hood: CAPA_KUSTOMIZE_DIR=config/clusterctl hack/gen-clusterctl-components.sh
 ```
 
@@ -45,11 +45,11 @@ Point clusterctl at the artifacts via a provider entry + the overrides tree:
 ```yaml
 providers:
   - name: alibabacloud
-    url: file:///home/you/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.22/infrastructure-components.yaml
+    url: file:///home/you/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.25/infrastructure-components.yaml
     type: InfrastructureProvider
 ```
 
-`~/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.22/`
+`~/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.25/`
 ```
 infrastructure-components.yaml   # from step 1
 metadata.yaml                    # repo root
@@ -114,13 +114,13 @@ Note the webhook TLS: the clusterctl artifacts are rendered from the
 (`clusterctl init` installs cert-manager as a hard dependency; its cainjector fills
 each webhook's `caBundle` from the bundled `Issuer` + `Certificate`). This is the
 portable, vanilla-Kubernetes path — no OpenShift service-ca and nothing to
-self-sign. The OpenShift deploy (ansible `08-deploy-post-install`) and the OLM
+self-sign. The OpenShift deploy (ansible `site-post.yml`) and the OLM
 bundle keep `config/default`, where the cert is minted by service-ca instead.
 
 ## Status / follow-up
 - `metadata.yaml` + `cluster-template.yaml` are first-class in this repo.
 - ✅ `config/` is now the single kustomize SSOT for the deployment manifests:
-  `infrastructure-components.yaml` is generated from `config/default`, ansible
+  `infrastructure-components.yaml` is generated from `config/clusterctl`, ansible
   (08-deploy-post-install) deploys `oc kustomize config/default`, and the OLM
   bundle CRDs mirror `config/crd/bases` (`make verify-manifests` enforces it).
   `make release` emits components + metadata + template into `out/`.

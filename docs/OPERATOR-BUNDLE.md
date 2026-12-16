@@ -8,6 +8,9 @@ until the operator is proven on a live cluster (the hosted pipeline deploys it).
 > **Do not submit the PR yet.** This bundle is content/packaging; on-cluster
 > behavior is validated separately (B2/#69 + hardening). Submit after that passes.
 
+The separate v0.1.25 provider release publishes the controller image and
+clusterctl assets. The OLM bundle below retains its own release cycle.
+
 ## Layout
 
 ```
@@ -20,7 +23,7 @@ bundle/
 bundle.Dockerfile                    # builds the bundle image
 ```
 
-- Package: `cluster-api-provider-alibabacloud`, channel `alpha`, version `0.1.12`.
+- Package: `cluster-api-provider-alibabacloud`, channel `alpha`, version `0.1.22`.
 - OCP range: `com.redhat.openshift.versions: v4.16-v4.20`.
 - Install modes: `AllNamespaces` (cluster-scoped provider) + `OwnNamespace`.
 - Owned CRDs: AlibabaCloud{Cluster,Machine,ClusterTemplate,MachineTemplate}; `alm-examples` for each.
@@ -72,7 +75,7 @@ These are **validation-time / P6-DIST.2-3** items, not fixable offline:
 | Check | Status | Note |
 |---|---|---|
 | `runAsNonRoot` | ✅ | `Dockerfile`: distroless/static:nonroot, `USER 65532` |
-| no `:latest` | ✅ | image pinned to `:v0.1.12` |
+| no `:latest` | ✅ | image pinned to `:v0.1.22` |
 | resources requests/limits | ✅ | in the Deployment |
 | liveness/readiness probes | ✅ | `/healthz` `/readyz` on `:9440` |
 | leader election | ✅ | `--leader-elect=true` |

@@ -31,10 +31,12 @@ for legacy-instance recovery and the identity regression checks.
 ### 1.1 A management cluster + the provider installed
 
 Any conformant Kubernetes cluster to run Cluster API on. Install CAPI core +
-this provider with `clusterctl` — see **[CLUSTERCTL.md](CLUSTERCTL.md)**:
+this provider with `clusterctl`. Create the versioned provider config as shown
+in the [README](../README.md#1-install-the-provider) before running this command.
+For offline artifacts see [CLUSTERCTL.md](CLUSTERCTL.md).
 
 ```sh
-clusterctl init --infrastructure alibabacloud
+clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25
 ```
 
 `clusterctl init` also installs **cert-manager** (used for the provider's webhook
@@ -117,7 +119,7 @@ export WORKER_BOOTSTRAP_SECRET=my-worker-bootstrap
 # optional: ALIBABA_INSTANCE_TYPE (default ecs.g7.xlarge), WORKER_MACHINE_COUNT (1),
 #           CONTROL_PLANE_ENDPOINT_PORT (6443)
 
-clusterctl generate cluster "$CLUSTER_NAME" --infrastructure alibabacloud \
+clusterctl generate cluster "$CLUSTER_NAME" --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25 \
   --kubernetes-version "$KUBERNETES_VERSION" | kubectl apply -f -
 ```
 
