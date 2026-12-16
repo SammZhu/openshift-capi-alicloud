@@ -1,5 +1,9 @@
 # Quick Start
 
+> Upgrading existing workers to v0.1.26? First [audit ECS ownership](RESOURCE-IDENTITY.md).
+> Resolve incomplete creates and missing identity tags before resuming scaling.
+
+
 Get hands-on with the Alibaba Cloud infrastructure provider in the order that
 wastes the least of your time:
 
@@ -65,13 +69,13 @@ The condensed path:
 #    (clusterctl pulls in cert-manager + CAPI core automatically):
 # Use a dedicated config so existing providers remain untouched.
 mkdir -p "$HOME/.cluster-api"
-cat > "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" <<'EOF'
+cat > "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" <<'EOF'
 providers:
   - name: alibabacloud
-    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.25/infrastructure-components.yaml
+    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.26/infrastructure-components.yaml
     type: InfrastructureProvider
 EOF
-clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25
+clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
 
 # 2. Give the controller Alibaba credentials (AccessKey Secret or ECS RAM role) —
 #    see GETTING-STARTED.md § Authentication.

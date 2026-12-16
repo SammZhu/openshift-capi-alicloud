@@ -48,7 +48,7 @@ spec:
           #     redirects the pull (a companion ImageTagMirrorSet covers tag pulls);
           #   * clusterctl gen-clusterctl-components.sh bakes CAPA_IMAGE.
           # Tag SSOT = ansible/vars/images.yml (capa_image) — keep in sync.
-          image: quay.io/samzhu/openshift-capi-alicloud:v0.1.25
+          image: quay.io/samzhu/openshift-capi-alicloud:v0.1.26
           imagePullPolicy: IfNotPresent
           command: [/manager]
           args:

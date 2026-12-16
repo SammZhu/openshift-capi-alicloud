@@ -6,6 +6,15 @@ follow semantic versioning once it reaches a stable API.
 
 ## [Unreleased]
 
+## [v0.1.26] — 2026-12-16
+
+- Persist the infrastructure UID, region, available VPC and finalizer before
+  provisioning. Verify ECS identity on adoption and release.
+- Block deletion on conflicting instance handles, ambiguous responses or
+  missing ownership evidence. Retain the finalizer until cloud release is confirmed.
+- Before scaling, [audit legacy workers](docs/RESOURCE-IDENTITY.md). Each
+  untagged instance requires independent verification and explicit approval.
+
 ## [v0.1.25] — 2026-12-16
 
 - Audit legacy creates missing both instance handles before upgrading. See

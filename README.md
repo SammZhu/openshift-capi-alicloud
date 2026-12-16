@@ -1,7 +1,7 @@
 # openshift-capi-alicloud
 
-[Release v0.1.25](https://github.com/SammZhu/openshift-capi-alicloud/releases/tag/v0.1.25)
-ships `quay.io/samzhu/openshift-capi-alicloud:v0.1.25` for Linux amd64 and
+[Release v0.1.26](https://github.com/SammZhu/openshift-capi-alicloud/releases/tag/v0.1.26)
+ships `quay.io/samzhu/openshift-capi-alicloud:v0.1.26` for Linux amd64 and
 three clusterctl assets. Before upgrading, [audit unfinished ECS creates](docs/RESOURCE-IDENTITY.md).
 OpenShift installations should use the reviewed Ansible combination.
 
@@ -121,13 +121,13 @@ Fully implemented. Handles:
   owning cluster's `spec.region` (machine RegionID is optional).
 - **providerID**: `alicloud://<region>.<instanceID>` (dot), matching the Alibaba
   CCM Node providerID exactly. Legacy slash IDs remain parseable for deletion.
-- **Ownership** on this branch. The controller persists the region, infrastructure
+- **ECS ownership in v0.1.26**. The controller persists the region, infrastructure
   cluster UID, available VPC ID and finalizer before provisioning. Adoption and
   deletion check the UID lookup against the individual ECS record.
 - **Before scaling down**, follow the [upgrade and deletion guide](docs/RESOURCE-IDENTITY.md).
   Conflicting IDs or missing proof block release with `ECSDeletionBlocked`.
-  Untagged legacy workers require an individual audit. These safeguards need a
-  controller built from this change. The v0.1.25 release above predates them.
+  Untagged legacy workers require an individual audit. Verify that the running
+  controller has been upgraded to v0.1.26 before relying on these checks.
 - **Status sync**: maps ECS instance status → CAPI Machine `Ready` condition,
   publishes node addresses.
 - **Failure domain resolution**: reads `Machine.spec.failureDomain`, looks up
@@ -198,14 +198,14 @@ cluster; installs cert-manager + CAPI core automatically):
 # Tell clusterctl where to find this provider (released artifacts on GitHub):
 # Use a dedicated config so existing providers remain untouched.
 mkdir -p "$HOME/.cluster-api"
-cat > "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" <<'EOF'
+cat > "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" <<'EOF'
 providers:
   - name: alibabacloud
-    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.25/infrastructure-components.yaml
+    url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.26/infrastructure-components.yaml
     type: InfrastructureProvider
 EOF
 
-clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25
+clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
 ```
 
 See [docs/CLUSTERCTL.md](docs/CLUSTERCTL.md) for the override layout, generating a

@@ -1,5 +1,9 @@
 # Getting Started
 
+> Upgrading existing workers to v0.1.26? First [audit ECS ownership](RESOURCE-IDENTITY.md).
+> Resolve incomplete creates and missing identity tags before resuming scaling.
+
+
 A step-by-step guide to running Alibaba Cloud worker `Machine`s with this provider.
 
 > **Read this first — scope.** This is an **alpha**, day-2 **worker-plane**
@@ -36,7 +40,7 @@ in the [README](../README.md#1-install-the-provider) before running this command
 For offline artifacts see [CLUSTERCTL.md](CLUSTERCTL.md).
 
 ```sh
-clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25
+clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
 ```
 
 `clusterctl init` also installs **cert-manager** (used for the provider's webhook
@@ -119,7 +123,7 @@ export WORKER_BOOTSTRAP_SECRET=my-worker-bootstrap
 # optional: ALIBABA_INSTANCE_TYPE (default ecs.g7.xlarge), WORKER_MACHINE_COUNT (1),
 #           CONTROL_PLANE_ENDPOINT_PORT (6443)
 
-clusterctl generate cluster "$CLUSTER_NAME" --config "$HOME/.cluster-api/alibabacloud-v0.1.25.yaml" --infrastructure alibabacloud:v0.1.25 \
+clusterctl generate cluster "$CLUSTER_NAME" --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26 \
   --kubernetes-version "$KUBERNETES_VERSION" | kubectl apply -f -
 ```
 
