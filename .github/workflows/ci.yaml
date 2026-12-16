@@ -7,7 +7,7 @@ on:
     # The tag name is used verbatim as the container tag (e.g. v0.1.2).
     tags: ["v*"]
   pull_request:
-    branches: ["main", "fix/p1-machine-resource-identity"]
+    branches: ["main"]
 
 jobs:
   build-test:
