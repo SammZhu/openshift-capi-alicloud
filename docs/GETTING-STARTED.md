@@ -8,6 +8,9 @@ A step-by-step guide to running Alibaba Cloud worker `Machine`s with this provid
 > Kubernetes API), pre-create some Alibaba Cloud infrastructure, and this provider
 > manages the worker ECS instances against it. Unofficial / community-maintained.
 
+Before upgrading an existing deployment, read [RESOURCE-IDENTITY.md](RESOURCE-IDENTITY.md)
+for legacy-instance recovery and the identity regression checks.
+
 ## Which path is yours?
 
 - **OpenShift on Alibaba Cloud** — use the companion

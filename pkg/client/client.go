@@ -170,7 +170,8 @@ type Client interface {
 	CreateECSInstance(params CreateInstanceParams) (*CreateInstanceResponse, error)
 	DeleteECSInstance(instanceID string, force bool) error
 	// FindInstanceByTag returns the ID of an existing, non-deleted instance in
-	// region tagged key=value, or "" if none. The delete path sweeps by the
+	// region tagged key=value, or "" if none; ambiguous matches return an error.
+	// Ownership-sensitive callers use the object UID tag. The delete path sweeps by the
 	// per-machine tag to catch a billable orphan whose Status.InstanceID write
 	// was lost (the create path already adopts-by-tag for the same race).
 	FindInstanceByTag(region, key, value string) (string, error)

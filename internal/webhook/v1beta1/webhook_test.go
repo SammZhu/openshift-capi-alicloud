@@ -85,6 +85,9 @@ func TestMachineValidateCreate(t *testing.T) {
 		wantErr bool
 	}{
 		{"valid", func(*infrav1.AlibabaCloudMachine) {}, false},
+		{"reserved identity tag", func(m *infrav1.AlibabaCloudMachine) {
+			m.Spec.Tags = []infrav1.Tag{{Key: "k8s.io/cluster-api-machine-uid", Value: "other"}}
+		}, true},
 		// GPU instance families (ecs.gn*) must be accepted — no instance-type
 		// allowlist/regex beyond the ecs. prefix (FSD PR-C).
 		{"gpu instance type", func(m *infrav1.AlibabaCloudMachine) { m.Spec.InstanceType = "ecs.gn7i-c8g1.2xlarge" }, false},

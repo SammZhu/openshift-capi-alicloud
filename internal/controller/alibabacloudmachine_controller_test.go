@@ -836,6 +836,7 @@ func TestReconcile_Delete_TagSweepCatchesOrphan(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{
 			Namespace:         "default",
 			Name:              "tagged-orphan",
+			UID:               types.UID("uid-tagged-orphan"),
 			Finalizers:        []string{infrav1.MachineFinalizer},
 			DeletionTimestamp: &now,
 		},
@@ -860,8 +861,8 @@ func TestReconcile_Delete_TagSweepCatchesOrphan(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("delete reconcile errored: %v", err)
 	}
-	if sweepKey != alibabaClient.MachineNameTagKey || sweepVal != "tagged-orphan" {
-		t.Errorf("tag sweep used key=%q val=%q, want key=%q val=tagged-orphan", sweepKey, sweepVal, alibabaClient.MachineNameTagKey)
+	if sweepKey != alibabaClient.MachineUIDTagKey || sweepVal != "uid-tagged-orphan" {
+		t.Errorf("tag sweep used key=%q val=%q, want key=%q val=tagged-orphan", sweepKey, sweepVal, alibabaClient.MachineUIDTagKey)
 	}
 	if deleted != "i-tagged-orphan" {
 		t.Fatalf("expected DeleteECSInstance(i-tagged-orphan) from tag sweep; got %q — orphan leaked", deleted)
@@ -1236,5 +1237,23 @@ func TestSyncInstanceStatus_SetsInternalDNSFromHostName(t *testing.T) {
 		if a.Type == clusterv1.MachineInternalDNS {
 			t.Fatalf("no hostname was known, so no InternalDNS should be set; got %q", a.Address)
 		}
+	}
+}
+
+func TestIdentityTagsCannotBeOverridden(t *testing.T) {
+	custom := []infrav1.Tag{{Key: alibabaClient.MachineUIDTagKey, Value: "other"}, {Key: alibabaClient.ClusterUIDTagKey, Value: "other"}, {Key: alibabaClient.MachineNamespaceTagKey, Value: "other"}, {Key: alibabaClient.MachineNameTagKey, Value: "other"}, {Key: "kubernetes.io/cluster/other", Value: "owned"}, {Key: "team", Value: "platform"}}
+	tags := toSDKTags(custom, "worker", "cluster", "machine-uid", "cluster-uid", "ns")
+	got := map[string]string{}
+	for _, tag := range tags {
+		if _, ok := got[tag.Key]; ok {
+			t.Fatalf("duplicate reserved tag %s", tag.Key)
+		}
+		got[tag.Key] = tag.Value
+	}
+	if got[alibabaClient.MachineUIDTagKey] != "machine-uid" || got[alibabaClient.ClusterUIDTagKey] != "cluster-uid" || got[alibabaClient.MachineNamespaceTagKey] != "ns" || got[alibabaClient.MachineNameTagKey] != "worker" || got["team"] != "platform" {
+		t.Fatalf("bad tags: %v", got)
+	}
+	if _, ok := got["kubernetes.io/cluster/other"]; ok {
+		t.Fatal("custom ownership tag accepted")
 	}
 }

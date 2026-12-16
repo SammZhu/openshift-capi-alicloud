@@ -114,10 +114,10 @@ Fully implemented. Handles:
   the legacy `AlibabaCloudMachine.spec.userDataSecret`.
 - **Region**: resolved via `resolveRegion` — `spec.regionID` if set, else the
   owning cluster's `spec.region` (machine RegionID is optional).
-- **providerID**: CAPI-conformant `alicloud://<region>/<instanceID>` (slash).
-  Earlier builds used a dot AND the often-empty `spec.regionID`, yielding
-  `alicloud://.i-abc` which the delete path could not parse → finalizer hung.
-  Fixed in v0.1.3; `regionFromMachine` still accepts the legacy dot form.
+- **providerID**: `alicloud://<region>.<instanceID>` (dot), matching the Alibaba
+  CCM Node providerID exactly. Legacy slash IDs remain parseable for deletion.
+- **Ownership**: create retries and orphan deletion use the InfraMachine UID tag,
+  never the display name. See [resource identity and upgrades](docs/RESOURCE-IDENTITY.md).
 - **Delete**: resolves region from `spec.regionID` or the providerID, then
   `StopInstance` + `DeleteInstance` (force); finalizer is removed afterward.
 - **Status sync**: maps ECS instance status → CAPI Machine `Ready` condition,
@@ -359,3 +359,5 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE).
+
+Development builds require Go 1.26.12 or newer, as specified in go.mod.
