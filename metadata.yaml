@@ -5,7 +5,7 @@
 #
 # Contract v1beta2: our CRDs carry the `cluster.x-k8s.io/v1beta2` contract label
 # and implement status.initialization.{provisioned,controlPlaneInitialized}
-# (see api/v1beta1 + the AlibabaCloudControlPlane). Vendored against CAPI v1.13.
+# (see api/v1beta1 + the AlibabaCloudControlPlane). Built against CAPI v1.12.11.
 apiVersion: clusterctl.cluster.x-k8s.io/v1alpha3
 releaseSeries:
   - major: 0
