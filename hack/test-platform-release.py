@@ -24,3 +24,8 @@ with tempfile.TemporaryDirectory() as tmp:
         "push origin HEAD:refs/heads/candidate/capa-v1.2.3-1-2"]
     assert any(x.startswith("pr create --repo SammZhu/alibaba-openshift --base main")
                and "--draft" in x for x in calls)
+
+assert 'release_digest=$RELEASE_DIGEST' in job and 'needs.container-build.outputs.digest' in job
+ci = Path(".github/workflows/ci.yaml").read_text()
+assert 'make test-integration' in ci and 'make test-clusterctl-smoke' in ci
+assert 'SMOKE_WORKERS: "0"' in ci and 'CAPA_LOAD_LOCAL: "1"' in ci
