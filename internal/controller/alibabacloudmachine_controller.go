@@ -307,7 +307,7 @@ func (r *AlibabaCloudMachineReconciler) reconcileDelete(ctx context.Context, ali
 		// write could have left a tagged, billable ECS we never recorded (G8). This
 		// mirrors the create path's adopt-by-tag idempotency — only release the
 		// finalizer once the tag sweep is ALSO clear.
-		orphanID, sweepErr := alibabaSDKClient.FindInstanceByTag(region, alibabaClient.MachineNameTagKey, alibabaCloudMachine.Name)
+		orphanID, sweepErr := alibabaSDKClient.FindInstanceByTag(region, alibabaClient.MachineUIDTagKey, string(alibabaCloudMachine.UID))
 		if sweepErr != nil {
 			return ctrl.Result{}, sweepErr
 		}
@@ -716,7 +716,7 @@ func (r *AlibabaCloudMachineReconciler) createInstance(
 		DataDisks:                  toSDKDataDisks(alibabaCloudMachine.Spec.DataDisks),
 		RAMRoleName:                alibabaCloudMachine.Spec.RAMRoleName,
 		UserData:                   userData,
-		Tags:                       toSDKTags(alibabaCloudMachine.Spec.Tags, machine.Name, alibabaCluster.Name),
+		Tags:                       toSDKTags(alibabaCloudMachine.Spec.Tags, machine.Name, alibabaCluster.Name, string(alibabaCloudMachine.UID), string(alibabaCluster.UID), alibabaCloudMachine.Namespace),
 		ResourceGroupID:            alibabaCluster.Spec.ResourceGroupID,
 		SpotStrategy:               alibabaCloudMachine.Spec.SpotStrategy,
 		SpotPriceLimit:             alibabaCloudMachine.Spec.SpotPriceLimit,
@@ -1034,12 +1034,18 @@ func firstIP(ips []string) string {
 	return ""
 }
 
-func toSDKTags(tags []infrav1.Tag, machineName, clusterName string) []alibabaClient.Tag {
+func toSDKTags(tags []infrav1.Tag, machineName, clusterName, machineUID, clusterUID, namespace string) []alibabaClient.Tag {
 	result := []alibabaClient.Tag{
 		{Key: "kubernetes.io/cluster/" + clusterName, Value: "owned"},
-		{Key: "k8s.io/cluster-api-machine", Value: machineName},
+		{Key: alibabaClient.MachineNameTagKey, Value: machineName},
+		{Key: alibabaClient.MachineUIDTagKey, Value: machineUID},
+		{Key: alibabaClient.ClusterUIDTagKey, Value: clusterUID},
+		{Key: alibabaClient.MachineNamespaceTagKey, Value: namespace},
 	}
 	for _, t := range tags {
+		if t.Key == alibabaClient.MachineNameTagKey || t.Key == alibabaClient.MachineUIDTagKey || t.Key == alibabaClient.ClusterUIDTagKey || t.Key == alibabaClient.MachineNamespaceTagKey || strings.HasPrefix(t.Key, "kubernetes.io/cluster/") {
+			continue
+		}
 		result = append(result, alibabaClient.Tag{Key: t.Key, Value: t.Value})
 	}
 	return result

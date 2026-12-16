@@ -107,3 +107,19 @@ its `site-post` step, deploys **this provider** (for workers) and the **CSI
 operator** (for storage) onto it. If you're doing the whole thing, start at
 `alibaba-openshift`; if you already have a cluster and just need workers, you're
 in the right place.
+
+## Platform release review
+
+The full OpenShift installation selects both companion images and source commits
+in [the platform lock](https://github.com/SammZhu/alibaba-openshift/blob/main/ansible/vars/images.yml).
+Use the [combination guide](https://github.com/SammZhu/alibaba-openshift/blob/main/docs/PLATFORM-VERSIONS.md)
+before updating an existing installation. An independent tag does not promote a platform pair.
+
+After a stable vX.Y.Z image build, CI uses the installation project's
+`propose-component.yml` to open a draft against alibaba-openshift. Land that
+playbook first. The optional ANSIBLE_REPO_TOKEN needs contents and pull requests
+write there. Without it, use the manual candidate instructions in the guide.
+Review both public and Apsara pins, retain any required downstream changes,
+and record live acceptance before merging. Rebase and retest overlapping
+proposals. Run `python3 hack/test-platform-release.py` at this repository root
+to exercise the push and draft commands with local stand-ins.

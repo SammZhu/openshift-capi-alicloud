@@ -48,6 +48,9 @@ func validateTags(tags []infrav1.Tag, parent *field.Path) field.ErrorList {
 			allErrs = append(allErrs, field.Required(keyPath, "tag key must not be empty"))
 			continue
 		}
+		if strings.HasPrefix(t.Key, "k8s.io/cluster-api-") {
+			allErrs = append(allErrs, field.Forbidden(keyPath, "cluster-api identity tags are reserved for the controller"))
+		}
 		if _, dup := seen[t.Key]; dup {
 			allErrs = append(allErrs, field.Duplicate(keyPath, t.Key))
 		}

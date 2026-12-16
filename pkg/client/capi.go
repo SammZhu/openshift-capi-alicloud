@@ -409,43 +409,58 @@ func (c *alibabacloudClient) InstanceTypeCapacity(instanceType string) (int64, i
 	return 0, 0, fmt.Errorf("instance type %q not found by DescribeInstanceTypes", instanceType)
 }
 
-// MachineNameTagKey is the per-machine tag CAPA stamps on every instance it
-// creates (see the controller's toSDKTags). It is unique within a cluster and is
-// used both as the idempotency key for adopt-before-create AND as the durable
-// handle the delete path sweeps by to catch a tagged orphan whose
-// Status.InstanceID write was lost.
-const MachineNameTagKey = "k8s.io/cluster-api-machine"
+// Identity tags are reserved for the controller. Names are descriptive only;
+// the Kubernetes object UID is the durable ownership and retry key.
+const (
+	MachineNameTagKey      = "k8s.io/cluster-api-machine"
+	MachineUIDTagKey       = "k8s.io/cluster-api-machine-uid"
+	ClusterUIDTagKey       = "k8s.io/cluster-api-cluster-uid"
+	MachineNamespaceTagKey = "k8s.io/cluster-api-namespace"
+)
 
-// machineTag returns the value of the cluster-api-machine tag, or "" if absent.
-func machineTag(tags []Tag) string {
+func tagValue(tags []Tag, key string) string {
 	for _, t := range tags {
-		if t.Key == MachineNameTagKey {
+		if t.Key == key {
 			return t.Value
 		}
 	}
 	return ""
 }
 
-// FindInstanceByTag returns the ID of an existing, non-deleted instance in region
-// carrying the given tag, or "" if none exists.
+func machineTag(tags []Tag) string { return tagValue(tags, MachineNameTagKey) }
+
+// FindInstanceByTag fails closed on ambiguous results, including across pages.
+// Callers must use MachineUIDTagKey for ownership-sensitive operations.
 func (c *alibabacloudClient) FindInstanceByTag(region, key, value string) (string, error) {
+	if region == "" || key == "" || value == "" {
+		return "", fmt.Errorf("instance lookup requires region and non-empty identity tag")
+	}
 	req := ecs.CreateDescribeInstancesRequest()
 	req.RegionId = region
 	req.Tag = &[]ecs.DescribeInstancesTag{{Key: key, Value: value}}
-	var resp *ecs.DescribeInstancesResponse
-	err := retryThrottled("DescribeInstances", func() (e error) {
-		resp, e = c.ecsClient.DescribeInstances(req)
-		return e
-	})
-	if err != nil {
-		return "", fmt.Errorf("DescribeInstances by tag %s=%s: %w", key, value, err)
-	}
-	for _, inst := range resp.Instances.Instance {
-		if inst.Status != "Deleted" {
-			return inst.InstanceId, nil
+	req.PageSize = requests.NewInteger(100)
+	found := ""
+	for page := 1; ; page++ {
+		req.PageNumber = requests.NewInteger(page)
+		var resp *ecs.DescribeInstancesResponse
+		err := retryThrottled("DescribeInstances", func() (e error) { resp, e = c.ecsClient.DescribeInstances(req); return e })
+		if err != nil {
+			return "", fmt.Errorf("DescribeInstances by identity tag: %w", err)
+		}
+		for _, inst := range resp.Instances.Instance {
+			if inst.Status == "Deleted" {
+				continue
+			}
+			if found != "" && found != inst.InstanceId {
+				return "", fmt.Errorf("multiple ECS instances match %s=%s; refusing automatic adoption or deletion", key, value)
+			}
+			found = inst.InstanceId
+		}
+		if page*100 >= resp.TotalCount {
+			break
 		}
 	}
-	return "", nil
+	return found, nil
 }
 
 // CreateECSInstance creates an ECS instance and returns its ID.
@@ -483,22 +498,18 @@ func hostNameOK(name string) bool {
 }
 
 func (c *alibabacloudClient) CreateECSInstance(params CreateInstanceParams) (*CreateInstanceResponse, error) {
-	// Idempotency guard: if an instance already exists for this machine (tagged
-	// k8s.io/cluster-api-machine=<name>), adopt it instead of creating a
-	// duplicate. This protects against a lost Status.InstanceID write — e.g. a
-	// concurrent patch conflict, or the controller restarting between
-	// RunInstances and the status persist — which would otherwise leave the
-	// first instance orphaned and billing.
-	if mv := machineTag(params.Tags); mv != "" {
-		existing, err := c.FindInstanceByTag(params.RegionID, MachineNameTagKey, mv)
-		if err != nil {
-			return nil, err
-		}
-		if existing != "" {
-			klog.Infof("adopting existing ECS instance %s for %s=%s (skipping RunInstances)", existing, MachineNameTagKey, mv)
-			metrics.ObserveInstanceOp("adopt", nil)
-			return &CreateInstanceResponse{InstanceID: existing}, nil
-		}
+	uid := tagValue(params.Tags, MachineUIDTagKey)
+	if uid == "" || params.ClientToken != uid {
+		return nil, fmt.Errorf("instance creation requires matching machine UID tag and ClientToken")
+	}
+	existing, err := c.FindInstanceByTag(params.RegionID, MachineUIDTagKey, uid)
+	if err != nil {
+		return nil, err
+	}
+	if existing != "" {
+		klog.Infof("adopting existing ECS instance %s for machine UID %s", existing, uid)
+		metrics.ObserveInstanceOp("adopt", nil)
+		return &CreateInstanceResponse{InstanceID: existing}, nil
 	}
 
 	req := ecs.CreateRunInstancesRequest()
@@ -599,7 +610,7 @@ func (c *alibabacloudClient) CreateECSInstance(params CreateInstanceParams) (*Cr
 	req.Tag = &tags
 
 	var resp *ecs.RunInstancesResponse
-	err := retryThrottled("RunInstances", func() (e error) {
+	err = retryThrottled("RunInstances", func() (e error) {
 		resp, e = c.ecsClient.RunInstances(req)
 		return e
 	})

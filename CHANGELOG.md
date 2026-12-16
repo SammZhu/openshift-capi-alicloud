@@ -6,6 +6,13 @@ follow semantic versioning once it reaches a stable API.
 
 ## [Unreleased]
 
+- **build**: require Go 1.26.12 and golang.org/x/net v0.64.0 to address
+  the current govulncheck findings.
+
+- **fix**: scope ECS retry adoption and orphan cleanup to the InfraMachine UID;
+  reject ambiguous matches and reserved identity tags. Document legacy-instance
+  recovery and the CCM-compatible dot providerID format.
+
 - **security**: fix 4 reachable vulnerabilities found by `govulncheck` — bump
   `golang.org/x/net` to v0.56.0 (GO-2026-5026, idna) and the Go build toolchain
   to 1.26.4 (GO-2026-5037/5038/5039 in crypto/x509, mime, net/textproto).
