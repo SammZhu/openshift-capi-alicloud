@@ -109,8 +109,8 @@ spec:
                 description: |-
                   FailureDomains lists the availability zones available for worker node
                   placement. Each entry pairs a zone ID with the VSwitch to use in that zone.
-                  When set, CAPI automatically distributes Machines across zones using
-                  round-robin assignment via Machine.Spec.FailureDomain.
+                  Each worker pool selects a listed zone explicitly via
+                  MachineDeployment.spec.template.spec.failureDomain.
                   Leave ZoneID/VSwitchID in AlibabaCloudMachineTemplate empty to allow
                   this automatic placement; explicit values in the template take precedence.
                 items:

@@ -108,7 +108,7 @@ func validateClusterSpec(c *infrav1.AlibabaCloudCluster) field.ErrorList {
 	}
 
 	// failureDomains: each zone must be named uniquely (duplicate zones break
-	// CAPI's round-robin placement) and carry a VSwitch.
+	// explicit MachineDeployment placement) and carry a VSwitch.
 	seen := make(map[string]struct{}, len(c.Spec.FailureDomains))
 	for i, fd := range c.Spec.FailureDomains {
 		fdPath := spec.Child("failureDomains").Index(i)

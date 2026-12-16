@@ -1,0 +1,188 @@
+# Choose ONE topology. Replace every FILL_IN value and review versions, sizing and remediation before applying.
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: AlibabaCloudCluster
+metadata:
+  name: demo
+  namespace: default
+spec:
+  region: FILL_IN_ALIBABA_REGION
+  bootImageID: FILL_IN_ALIBABA_BOOT_IMAGE_ID
+  controlPlaneEndpoint:
+    host: FILL_IN_CONTROL_PLANE_ENDPOINT_HOST
+    port: 6443
+  failureDomains:
+  - zoneID: FILL_IN_ZONE_A
+    vSwitchID: FILL_IN_VSWITCH_A
+  - zoneID: FILL_IN_ZONE_B
+    vSwitchID: FILL_IN_VSWITCH_B
+  - zoneID: FILL_IN_ZONE_C
+    vSwitchID: FILL_IN_VSWITCH_C
+  vpcID: FILL_IN_VPC
+---
+apiVersion: controlplane.cluster.x-k8s.io/v1beta1
+kind: AlibabaCloudControlPlane
+metadata:
+  name: demo
+  namespace: default
+  labels:
+    cluster.x-k8s.io/cluster-name: demo
+spec:
+  mode: external
+  version: v1.33.0
+  controlPlaneEndpoint:
+    host: FILL_IN_CONTROL_PLANE_ENDPOINT_HOST
+    port: 6443
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: Cluster
+metadata:
+  name: demo
+  namespace: default
+spec:
+  controlPlaneRef:
+    apiGroup: controlplane.cluster.x-k8s.io
+    kind: AlibabaCloudControlPlane
+    name: demo
+  infrastructureRef:
+    apiGroup: infrastructure.cluster.x-k8s.io
+    kind: AlibabaCloudCluster
+    name: demo
+---
+apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
+kind: AlibabaCloudMachineTemplate
+metadata:
+  name: demo-worker
+  namespace: default
+spec:
+  template:
+    spec:
+      instanceType: ecs.g7.xlarge
+      regionID: FILL_IN_ALIBABA_REGION
+      securityGroupIDs:
+      - FILL_IN_ALIBABA_SECURITY_GROUP_ID
+      ramRoleName: FILL_IN_ALIBABA_RAM_ROLE_NAME
+      systemDisk:
+        category: cloud_essd
+        size: 40
+      metadataOptions:
+        httpEndpoint: enabled
+        httpTokens: optional
+        httpTokensAfterBoot: required
+      tags:
+      - key: openshift-worker-pool
+        value: demo-worker
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineDeployment
+metadata:
+  labels:
+    cluster.x-k8s.io/cluster-name: demo
+  name: demo-workers-a
+  namespace: default
+spec:
+  clusterName: demo
+  replicas: 1
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: demo
+      pool: demo-workers-a
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: demo
+        pool: demo-workers-a
+        worker-set: demo
+    spec:
+      bootstrap:
+        dataSecretName: my-worker-bootstrap
+      clusterName: demo
+      failureDomain: FILL_IN_ZONE_A
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AlibabaCloudMachineTemplate
+        name: demo-worker
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineDeployment
+metadata:
+  labels:
+    cluster.x-k8s.io/cluster-name: demo
+  name: demo-workers-b
+  namespace: default
+spec:
+  clusterName: demo
+  replicas: 1
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: demo
+      pool: demo-workers-b
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: demo
+        pool: demo-workers-b
+        worker-set: demo
+    spec:
+      bootstrap:
+        dataSecretName: my-worker-bootstrap
+      clusterName: demo
+      failureDomain: FILL_IN_ZONE_B
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AlibabaCloudMachineTemplate
+        name: demo-worker
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineDeployment
+metadata:
+  labels:
+    cluster.x-k8s.io/cluster-name: demo
+  name: demo-workers-c
+  namespace: default
+spec:
+  clusterName: demo
+  replicas: 1
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: demo
+      pool: demo-workers-c
+  template:
+    metadata:
+      labels:
+        cluster.x-k8s.io/cluster-name: demo
+        pool: demo-workers-c
+        worker-set: demo
+    spec:
+      bootstrap:
+        dataSecretName: my-worker-bootstrap
+      clusterName: demo
+      failureDomain: FILL_IN_ZONE_C
+      infrastructureRef:
+        apiGroup: infrastructure.cluster.x-k8s.io
+        kind: AlibabaCloudMachineTemplate
+        name: demo-worker
+---
+apiVersion: cluster.x-k8s.io/v1beta2
+kind: MachineHealthCheck
+metadata:
+  name: demo-mhc
+  namespace: default
+spec:
+  clusterName: demo
+  selector:
+    matchLabels:
+      cluster.x-k8s.io/cluster-name: demo
+      worker-set: demo
+  checks:
+    nodeStartupTimeoutSeconds: 1200
+    unhealthyNodeConditions:
+    - type: Ready
+      status: 'False'
+      timeoutSeconds: 300
+    - type: Ready
+      status: Unknown
+      timeoutSeconds: 300
+  remediation:
+    triggerIf:
+      unhealthyLessThanOrEqualTo: 40%

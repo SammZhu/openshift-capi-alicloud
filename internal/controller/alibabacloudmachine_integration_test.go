@@ -4,6 +4,7 @@ package controller
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
@@ -441,4 +442,73 @@ func requireEventually(t *testing.T, timeout time.Duration, cond func() bool, ms
 		time.Sleep(250 * time.Millisecond)
 	}
 	t.Fatalf("timed out after %s: %s", timeout, msg)
+}
+
+type conflictBindingClient struct{ client.Client }
+
+func (c conflictBindingClient) Patch(_ context.Context, obj client.Object, _ client.Patch, _ ...client.PatchOption) error {
+	return apierrors.NewConflict(infrav1.GroupVersion.WithResource("alibabacloudmachines").GroupResource(), obj.GetName(), errors.New("binding conflict"))
+}
+
+func TestIntegration_Machine_InterruptedCreate(t *testing.T) {
+	ctx := reconcileCtx()
+	m := makeMachineFixture(t, freshNamespace(t), machineOpts{clusterReady: true, withBootstrap: true})
+	key := client.ObjectKeyFromObject(m)
+	req := ctrl.Request{NamespacedName: key}
+	tags := map[string]string{}
+	var instance, deleted string
+	creates := 0
+	fc := &fakeclient.FakeClient{
+		CreateECSInstanceFn: func(p alibabaClient.CreateInstanceParams) (*alibabaClient.CreateInstanceResponse, error) {
+			creates++
+			bound := getMachine(t, key)
+			if !controllerutil.ContainsFinalizer(bound, infrav1.MachineFinalizer) || bound.Spec.RegionID != "cn-wulanchabu" || bound.Annotations[ownerUID] == "" {
+				t.Fatal("missing durable identity")
+			}
+			for _, tag := range p.Tags {
+				tags[tag.Key] = tag.Value
+			}
+			instance = "i-lost"
+			return nil, errors.New("create response lost")
+		},
+		FindInstanceByTagFn: func(region, k, v string) (string, error) {
+			if region != "cn-wulanchabu" || k != alibabaClient.MachineUIDTagKey || v != string(m.UID) {
+				t.Fatal("wrong recovery key")
+			}
+			return instance, nil
+		},
+		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
+			return &alibabaClient.InstanceDescription{InstanceID: id, Region: "cn-wulanchabu", Tags: tags, Status: "Running"}, nil
+		},
+		DeleteECSInstanceFn: func(id string, _ bool) error { deleted = id; return nil },
+	}
+	r := newMachineReconciler(fc)
+	r.Client = conflictBindingClient{k8sClient}
+	if _, err := r.Reconcile(ctx, req); err == nil || creates != 0 {
+		t.Fatalf("failed binding must prevent create: %v, creates=%d", err, creates)
+	}
+	reconcileMachine(t, newMachineReconciler(fc), m)
+	if creates != 0 {
+		t.Fatal("created before reading back the binding")
+	}
+	// Restart after persistence, lose the create response, then delete without a recorded ID.
+	if _, err := newMachineReconciler(fc).Reconcile(ctx, req); err == nil || creates != 1 {
+		t.Fatalf("expected lost response: %v, creates=%d", err, creates)
+	}
+	got := getMachine(t, key)
+	if got.Status.InstanceID != nil || got.Spec.ProviderID != nil {
+		t.Fatal("unexpected instance record")
+	}
+	if err := k8sClient.Delete(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	reconcileMachine(t, newMachineReconciler(fc), m)
+	if deleted != "i-lost" || !controllerutil.ContainsFinalizer(getMachine(t, key), infrav1.MachineFinalizer) {
+		t.Fatal("missing protected release")
+	}
+	instance = ""
+	reconcileMachine(t, newMachineReconciler(fc), m)
+	if err := k8sClient.Get(ctx, key, got); !apierrors.IsNotFound(err) || creates != 1 {
+		t.Fatalf("cleanup: %v creates=%d", err, creates)
+	}
 }
