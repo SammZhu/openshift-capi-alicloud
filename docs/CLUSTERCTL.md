@@ -64,9 +64,11 @@ cluster-template.yaml            # templates/cluster-template.yaml
 clusterctl init --config "$HOME/.cluster-api/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26
 
 # Provider Secret (AK/SK) as usual:
-kubectl -n capa-system create secret generic alibaba-creds \
-  --from-literal=ALIBABA_CLOUD_ACCESS_KEY_ID=$AK \
-  --from-literal=ALIBABA_CLOUD_ACCESS_KEY_SECRET=$SK
+# Static credentials only. Prepare a protected local env file outside the repo
+# with ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
+kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
+  kubectl -n capa-system rollout restart deployment/capa-controller-manager &&
+  kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
 
 # Generate a worker pool (variables below) and apply:
 clusterctl generate cluster caworkers --config "$HOME/.cluster-api/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26 \

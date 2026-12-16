@@ -74,10 +74,51 @@ func TestWorkerExamples(t *testing.T) {
 			}
 			for _, path := range []string{"../../README.md", "../../docs/QUICKSTART.md"} {
 				doc, err := os.ReadFile(path)
-				if err != nil || !strings.Contains(string(doc), file) || !strings.Contains(string(doc), "demo-workers-a") || !strings.Contains(string(doc), "my-worker-bootstrap") {
-					t.Fatalf("stale worker instructions in %s", path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, command := range []string{
+					"examples/" + file,
+					"cp examples/capi-machinedeployment.yaml my-workers.yaml",
+					"kubectl -n default create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign",
+					"kubectl apply --dry-run=server --validate=strict -f my-workers.yaml",
+					"kubectl -n default scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2",
+				} {
+					if !strings.Contains(string(doc), command) {
+						t.Fatalf("stale worker instructions in %s: missing %s", path, command)
+					}
 				}
 			}
 		})
+	}
+}
+
+func TestReadmeMachineTemplate(t *testing.T) {
+	doc, err := os.ReadFile("../../README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, tail, ok := strings.Cut(string(doc), "## AlibabaCloudMachineTemplate spec reference")
+	if !ok {
+		t.Fatal("missing template section")
+	}
+	_, tail, ok = strings.Cut(tail, "```yaml\n")
+	if !ok {
+		t.Fatal("missing YAML")
+	}
+	snippet, _, ok := strings.Cut(tail, "```")
+	if !ok {
+		t.Fatal("unclosed YAML")
+	}
+	obj := &unstructured.Unstructured{}
+	if err := yaml.NewYAMLOrJSONDecoder(strings.NewReader(snippet), 4096).Decode(obj); err != nil {
+		t.Fatal(err)
+	}
+	if obj.GetKind() != "AlibabaCloudMachineTemplate" {
+		t.Fatal("unexpected reference kind")
+	}
+	obj.SetNamespace(freshNamespace(t))
+	if err := k8sClient.Create(reconcileCtx(), obj, &client.CreateOptions{FieldValidation: metav1.FieldValidationStrict, DryRun: []string{metav1.DryRunAll}}); err != nil {
+		t.Fatal(err)
 	}
 }

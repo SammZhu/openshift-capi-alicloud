@@ -269,32 +269,31 @@ apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
 kind: AlibabaCloudMachineTemplate
 metadata:
   name: my-worker
-  namespace: openshift-cluster-api
+  namespace: default
 spec:
   template:
     spec:
       instanceType: ecs.c6.4xlarge     # required
-      imageID: m-xxxx                  # required; RHCOS custom image ID
-      regionID: cn-hangzhou            # required
+      imageID: m-xxxx                  # optional when spec.bootImageID is set on the cluster
+      regionID: cn-hangzhou            # optional, defaults to cluster region
       zoneID: cn-hangzhou-k            # optional; omit for multi-AZ failure domain
       vSwitchID: vsw-xxxx              # optional; omit for multi-AZ failure domain
       securityGroupIDs:
         - sg-xxxx                      # required; worker security group
-      ramRoleName: my-cluster-node-ram-role  # required; ECS RAM role for instance principal
+      ramRoleName: my-cluster-node-ram-role  # worker RAM role if needed
       systemDisk:
         category: cloud_essd           # cloud_essd | cloud_efficiency | cloud_ssd
-        size: 120                      # GiB; minimum 120 for OpenShift
+        size: 120                      # GiB example, size for the image and workload
       tags:
-        - key: kubernetes.io/cluster/CLUSTER_NAME
-          value: owned
+        - key: openshift-worker-pool
+          value: demo-worker
       userDataSecret:
-        name: worker-user-data         # optional/legacy fallback — Secret with key
+        name: my-worker-bootstrap         # optional/legacy fallback — Secret with key
                                        # "value" containing ignition JSON. Normally
                                        # CAPI supplies user-data via the owning
                                        # Machine's spec.bootstrap.dataSecretName, so
                                        # this can be omitted for MachineDeployment-
                                        # managed workers.
-      resourceGroupID: rg-xxxx         # optional
 ```
 
 ## Multi-AZ configuration
