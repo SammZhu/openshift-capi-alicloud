@@ -289,7 +289,7 @@ func TestClusterValidateUpdate_RegionImmutable(t *testing.T) {
 }
 
 func TestImmutableECSBinding(t *testing.T) {
-	for _, key := range []string{infrav1.ClusterUIDAnnotation, infrav1.VPCAnnotation} {
+	for _, key := range []string{infrav1.ClusterUIDAnnotation, infrav1.VPCAnnotation, infrav1.CreateAttemptAnnotation} {
 		m := &infrav1.AlibabaCloudMachine{}
 		bound := m.DeepCopy()
 		bound.Annotations = map[string]string{key: "original"}

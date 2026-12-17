@@ -310,6 +310,8 @@ func newRMClient(regionID string, sdkConfig *sdk.Config, cred auth.Credential) (
 func (c *alibabacloudClient) DescribeInstanceByID(instanceID string) (*InstanceDescription, error) {
 	req := ecs.CreateDescribeInstancesRequest()
 	req.InstanceIds = fmt.Sprintf(`["%s"]`, instanceID)
+	req.PageNumber = requests.NewInteger(1)
+	req.PageSize = requests.NewInteger(instancePageSize)
 
 	var resp *ecs.DescribeInstancesResponse
 	err := retryThrottled("DescribeInstances", func() (e error) {
@@ -319,7 +321,7 @@ func (c *alibabacloudClient) DescribeInstanceByID(instanceID string) (*InstanceD
 	if err != nil {
 		return nil, fmt.Errorf("DescribeInstances(%s): %w", instanceID, err)
 	}
-	if err := validatePage(resp); err != nil {
+	if err := validatePage(resp, 1); err != nil {
 		return nil, err
 	}
 	if resp.TotalCount != len(resp.Instances.Instance) || resp.TotalCount > 1 {
@@ -458,7 +460,7 @@ func (c *alibabacloudClient) FindInstanceByTag(region, key, value string) (strin
 	req := ecs.CreateDescribeInstancesRequest()
 	req.RegionId = region
 	req.Tag = &[]ecs.DescribeInstancesTag{{Key: key, Value: value}}
-	req.PageSize = requests.NewInteger(100)
+	req.PageSize = requests.NewInteger(instancePageSize)
 	found := ""
 	total, seen := -1, 0
 	for page := 1; ; page++ {
@@ -468,13 +470,13 @@ func (c *alibabacloudClient) FindInstanceByTag(region, key, value string) (strin
 		if err != nil {
 			return "", fmt.Errorf("DescribeInstances by identity tag: %w", err)
 		}
-		if err := validatePage(resp); err != nil {
+		if err := validatePage(resp, page); err != nil {
 			return "", err
 		}
 		if total < 0 {
 			total = resp.TotalCount
 		}
-		if resp.TotalCount != total || (resp.PageNumber != 0 && resp.PageNumber != page) {
+		if resp.TotalCount != total {
 			return "", fmt.Errorf("inconsistent ECS pagination")
 		}
 		seen += len(resp.Instances.Instance)
@@ -490,7 +492,7 @@ func (c *alibabacloudClient) FindInstanceByTag(region, key, value string) (strin
 			}
 			found = inst.InstanceId
 		}
-		if page*100 >= resp.TotalCount {
+		if seen >= total {
 			if seen != total {
 				return "", fmt.Errorf("incomplete ECS identity result")
 			}

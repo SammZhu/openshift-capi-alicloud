@@ -11,6 +11,9 @@ const (
 	ClusterUIDAnnotation = "infrastructure.cluster.x-k8s.io/alicloud-cluster-uid"
 	VPCAnnotation        = "infrastructure.cluster.x-k8s.io/alicloud-vpc"
 
+	// CreateAttemptAnnotation binds a possible outstanding RunInstances to this machine UID.
+	CreateAttemptAnnotation = "infrastructure.cluster.x-k8s.io/alicloud-create-attempt"
+
 	// MachineFinalizer allows AlibabaCloudMachineReconciler to clean up ECS instances
 	// before removing the AlibabaCloudMachine object from the API server.
 	MachineFinalizer = "alibabacloudmachine.infrastructure.cluster.x-k8s.io"

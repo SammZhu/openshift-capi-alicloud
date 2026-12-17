@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
@@ -17,6 +18,8 @@ import (
 )
 
 const (
+	emptySince     = "infrastructure.cluster.x-k8s.io/alicloud-first-empty"
+	discoveryGrace = 2 * time.Minute
 	ownerUID       = infra.ClusterUIDAnnotation
 	ownerVPC       = infra.VPCAnnotation
 	legacyApproval = "infrastructure.cluster.x-k8s.io/verified-legacy-ecs"
@@ -128,6 +131,7 @@ func (r *AlibabaCloudMachineReconciler) reconcileDelete(ctx context.Context, m *
 	}
 	result, err := r.releaseOwned(ctx, m)
 	if err != nil {
+		delete(m.Annotations, emptySince)
 		m.Status.Ready = false
 		conditions.Set(m, metav1.Condition{Type: clusterv1.ReadyCondition, Status: metav1.ConditionFalse, Reason: "ECSDeletionBlocked", Message: err.Error()})
 	}
@@ -139,9 +143,13 @@ func (r *AlibabaCloudMachineReconciler) releaseOwned(ctx context.Context, m *inf
 	if err != nil {
 		return ctrl.Result{}, err
 	}
+	attempt := m.Annotations[infra.CreateAttemptAnnotation]
+	if attempt != "" && attempt != string(m.UID) {
+		return ctrl.Result{}, fmt.Errorf("ECS creation record does not match machine UID")
+	}
 	region, err := regionFromMachine(m)
 	if err != nil {
-		if id == "" && m.Annotations[ownerUID] == "" {
+		if id == "" && m.Annotations[ownerUID] == "" && attempt == "" {
 			controllerutil.RemoveFinalizer(m, infra.MachineFinalizer)
 			return ctrl.Result{}, nil
 		}
@@ -175,6 +183,14 @@ func (r *AlibabaCloudMachineReconciler) releaseOwned(ctx context.Context, m *inf
 		if tagged != "" {
 			return ctrl.Result{}, fmt.Errorf("UID match %s missing from ID lookup", tagged)
 		}
+		// A successful RunInstances can lose its response before either
+		// handle is persisted. Start the grace period on the first complete
+		// negative lookup during deletion, even if the create is old.
+		if id == "" && attempt != "" && !confirmedAbsent(m, time.Now()) {
+			m.Status.Ready = false
+			conditions.Set(m, metav1.Condition{Type: clusterv1.ReadyCondition, Status: metav1.ConditionFalse, Reason: "ECSDiscoveryPending", Message: "Waiting for a second complete UID lookup after the visibility grace period"})
+			return ctrl.Result{RequeueAfter: requeueAfter}, nil
+		}
 		r.cleanupOffloadedIgnition(ctx, c, region, m)
 		controllerutil.RemoveFinalizer(m, infra.MachineFinalizer)
 		return ctrl.Result{}, nil
@@ -192,6 +208,9 @@ func (r *AlibabaCloudMachineReconciler) releaseOwned(ctx context.Context, m *inf
 	if err := e.Check(i, id, legacy); err != nil {
 		return ctrl.Result{}, err
 	}
+	// Preserve a recovered ID so a subsequent tag-index miss alone cannot release the finalizer.
+	m.Status.InstanceID = &id
+	delete(m.Annotations, emptySince)
 	state := infra.InstanceState(i.Status)
 	m.Status.InstanceState = &state
 	conditions.Set(m, metav1.Condition{Type: clusterv1.ReadyCondition, Status: metav1.ConditionFalse, Reason: "Deleting", Message: fmt.Sprintf("waiting for ECS %s termination", id)})
@@ -205,4 +224,13 @@ func (r *AlibabaCloudMachineReconciler) releaseOwned(ctx context.Context, m *inf
 		return ctrl.Result{}, fmt.Errorf("unexpected ECS state %q", state)
 	}
 	return ctrl.Result{RequeueAfter: requeueAfter}, nil
+}
+
+func confirmedAbsent(m *infra.AlibabaCloudMachine, now time.Time) bool {
+	since, err := time.Parse(time.RFC3339Nano, m.Annotations[emptySince])
+	if err != nil || since.After(now) || since.Before(m.DeletionTimestamp.Time) {
+		m.Annotations[emptySince] = now.UTC().Format(time.RFC3339Nano)
+		return false
+	}
+	return now.Sub(since) >= discoveryGrace
 }

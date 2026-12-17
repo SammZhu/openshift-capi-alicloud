@@ -41,8 +41,11 @@ func (e ECSIdentity) Check(i *InstanceDescription, id string, legacy bool) error
 
 // The SDK zeroes absent fields. An empty error envelope must never serve
 // as proof of absence for creation or finalizer removal.
-func validatePage(resp *ecs.DescribeInstancesResponse) error {
+func validatePage(resp *ecs.DescribeInstancesResponse, page int) error {
 	var body struct {
+		PageNumber int
+		PageSize   json.RawMessage
+		NextToken  json.RawMessage
 		TotalCount *int
 		Instances  struct{ Instance []json.RawMessage }
 	}
@@ -51,5 +54,19 @@ func validatePage(resp *ecs.DescribeInstancesResponse) error {
 		len(body.Instances.Instance) != len(resp.Instances.Instance) || *body.TotalCount != resp.TotalCount {
 		return fmt.Errorf("incomplete DescribeInstances response")
 	}
+	// Both lookups use numbered pages. Never mix token and offset pagination.
+	var token string
+	var size int
+	if body.PageNumber != page || page < 1 ||
+		(body.NextToken != nil && (string(body.NextToken) == "null" || json.Unmarshal(body.NextToken, &token) != nil || token != "")) ||
+		(body.PageSize != nil && (json.Unmarshal(body.PageSize, &size) != nil || size != instancePageSize)) {
+		return fmt.Errorf("unexpected DescribeInstances pagination on page %d", page)
+	}
+	remaining := resp.TotalCount - (page-1)*instancePageSize
+	if remaining < 0 || len(resp.Instances.Instance) != min(instancePageSize, remaining) {
+		return fmt.Errorf("incomplete DescribeInstances page %d", page)
+	}
 	return nil
 }
+
+const instancePageSize = 100

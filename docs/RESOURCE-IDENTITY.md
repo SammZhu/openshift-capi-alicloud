@@ -29,6 +29,26 @@ webhook prevents changing an established binding. For pre-upgrade workers
 without a binding, deletion can still resolve the referenced infrastructure
 from the CAPI Cluster label and reference while the parents exist.
 
+## Interrupted creates on the development branch
+
+Before the first create the controller persists the machine UID in
+`infrastructure.cluster.x-k8s.io/alicloud-create-attempt`. The annotation
+records intent, including attempts interrupted before the SDK call. Retries
+use that UID as the client token. Never set these annotations on templates.
+
+During deletion without either instance handle, `ECSDiscoveryPending` keeps
+the finalizer for at least two minutes after the first complete empty UID
+lookup. The controller polls every 30 seconds. Restarting preserves the
+window. Query errors reset it. A delayed match must pass the full ownership
+checks and its ID is saved for subsequent checks. Numbered queries require
+the requested page and complete counts. Continuation tokens or ambiguous
+results block progress. Check the API response and permissions before retrying.
+
+The delay is a precaution, not a guarantee about cloud visibility. Audit the
+original UID against ECS creation records and billing after a lost response,
+especially for pre-upgrade attempts without the marker. This change is not
+in v0.1.26.
+
 ## Investigate blocked deletion
 
 Inspect the Ready condition and the individual instance in the correct account.

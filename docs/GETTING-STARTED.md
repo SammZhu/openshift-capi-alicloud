@@ -34,14 +34,26 @@ for legacy-instance recovery and the identity regression checks.
 
 ### 1.1 A management cluster + the provider installed
 
-Any conformant Kubernetes cluster to run Cluster API on. Install CAPI core +
-this provider with `clusterctl`. Create the versioned provider config as shown
-in the [README](../README.md#1-install-the-provider) before running this command.
-For offline artifacts see [CLUSTERCTL.md](CLUSTERCTL.md).
+Use the management cluster context. Copy only the provider configuration
+file block from the [README](../README.md#1-install-the-provider) if it is
+missing. Prepare credentials first using [RAM-POLICY.md](RAM-POLICY.md).
+For local provider artifacts see [CLUSTERCTL.md](CLUSTERCTL.md).
 
 ```sh
-clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
+# Fresh management cluster. Verify the context and use clusterctl v1.12.7.
+# CREDENTIALS_FILE is a protected local env file outside Git with
+# ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
+kubectl config current-context &&
+  kubectl create namespace capa-system --dry-run=client -o yaml | kubectl apply -f - &&
+  kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
+  clusterctl init --core cluster-api:v1.12.7 --bootstrap kubeadm:v1.12.7 --control-plane kubeadm:v1.12.7 --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26 &&
+  kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
 ```
+
+The Deployment requires the Secret at startup. If it exists, stop and verify
+its owner, account and credential mode. Skip only the Secret creation step
+after verification. For an existing OpenShift installation use the original
+Ansible flow instead of initializing another CAPI stack.
 
 `clusterctl init` also installs **cert-manager** (used for the provider's webhook
 serving cert on vanilla Kubernetes).
@@ -71,20 +83,6 @@ bootstrap data (step 3) — e.g. an RHCOS/your-distro image whose ignition/cloud
 fetches the join config. Verify the instance type is sellable in the AZ and
 non-NVMe-only if your image is virtio:
 `aliyun ecs DescribeAvailableResource --RegionId <r> --ZoneId <az> --DestinationResource InstanceType --InstanceType <type> --InstanceChargeType PostPaid`.
-
-### 1.4 Controller credentials
-
-The controller needs Alibaba Cloud credentials to manage ECS. The minimal RAM
-policy and the credential modes (static AccessKey, RoleArn AssumeRole, ECS RAM
-role) are in **[RAM-POLICY.md](RAM-POLICY.md)**. Simplest for a first run:
-
-```sh
-# Static credentials only. Prepare a protected local env file outside the repo
-# with ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
-kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
-  kubectl -n capa-system rollout restart deployment/capa-controller-manager &&
-  kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
-```
 
 ---
 
@@ -183,7 +181,8 @@ bootstrap-data or networking issue (see below).
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| Provider pod `CreateContainerConfigError` / webhook calls fail TLS | webhook cert not issued | On vanilla k8s cert-manager must be installed (`clusterctl init` does it). On OpenShift it's service-ca. |
+| Provider pod `CreateContainerConfigError` | missing Secret | Verify `capa-system/alibaba-creds` before init. |
+| Webhook calls fail TLS | webhook cert not issued | On vanilla k8s cert-manager must be installed (`clusterctl init` does it). On OpenShift it's service-ca. |
 | CAPA controller `CrashLoopBackOff`: *no matches for kind "Machine"* | CAPI **core** not installed | Install CAPI core (`clusterctl init` installs it; on OpenShift the ansible `08a` self-bundles it). |
 | `Machine` stuck `Provisioned`, Node never appears, no CSR | worker can't fetch/apply bootstrap data, or can't reach the control plane | Check `WORKER_BOOTSTRAP_SECRET` is correct for your control plane; check the worker subnet routes to `CONTROL_PLANE_ENDPOINT_HOST` and DNS resolves; inspect ECS console output (`aliyun ecs GetInstanceConsoleOutput`). |
 | RHCOS worker boots to emergency, ignition GET `403` from IMDS | IMDSv2 (`httpTokens=required`) blocks tokenless ignition | boot with IMDSv1 (the provider's worker template default; hardened to IMDSv2 after join — see G14). |
