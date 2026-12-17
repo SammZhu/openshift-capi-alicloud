@@ -12,10 +12,30 @@ def grants(objects, kind):
             if set(r.get("apiGroups", [])) & {"", "*"} and set(r["resources"]) & {"secrets", "*"}]
 
 
+def validate_bindings(objects):
+    role, = [o for o in objects if o["kind"] == "ClusterRole"]
+    binding, = [o for o in objects if o["kind"] == "ClusterRoleBinding"]
+    assert binding["roleRef"] == dict(apiGroup="rbac.authorization.k8s.io", kind="ClusterRole",
+                                      name=role["metadata"]["name"])
+    assert binding["subjects"] == [dict(kind="ServiceAccount", name="capa-controller-manager", namespace="capa-system")]
+    for obj in objects:
+        if obj["kind"] in {"ClusterRole", "Role"}:
+            assert "aggregationRule" not in obj
+            assert not any("aggregate-to-" in k for k in obj["metadata"].get("labels", {}))
+    for r in role["rules"]:
+        assert not (set(r["verbs"]) & {"*", "bind", "escalate", "impersonate"})
+        assert not (set(r["resources"]) & {"*", "serviceaccounts/token", "roles", "rolebindings",
+                                         "clusterroles", "clusterrolebindings"})
+
+
 for overlay in ("clusterctl", "default"):
-    rule, = grants(render(overlay), "ClusterRole")
+    objects = render(overlay)
+    validate_bindings(objects)
+    assert not [o for o in objects if o["kind"] in {"Role", "RoleBinding"}]
+    rule, = grants(objects, "ClusterRole")
     assert set(rule["verbs"]) == {"get", "list", "watch"}
 scoped = render("scoped")
+validate_bindings(scoped)
 assert not grants(scoped, "ClusterRole")
 assert grants(scoped, "Role") == [dict(apiGroups=[""], resources=["secrets"],
                                       verbs=["get"], resourceNames=["caworkers-bootstrap"])]

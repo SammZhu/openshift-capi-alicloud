@@ -148,8 +148,8 @@ Note the webhook TLS: the clusterctl artifacts are rendered from the
 (`clusterctl init` installs cert-manager as a hard dependency; its cainjector fills
 each webhook's `caBundle` from the bundled `Issuer` + `Certificate`). This is the
 portable, vanilla-Kubernetes path — no OpenShift service-ca and nothing to
-self-sign. The OpenShift deploy (ansible `site-post.yml`) and the OLM
-bundle keep `config/default`, where the cert is minted by service-ca instead.
+self-sign. OpenShift Phase 08 uses `config/default` with service-ca. The
+[offline OLM draft](OPERATOR-BUNDLE.md#olm-classic-hold) omits that cert volume.
 
 ## Status / follow-up
 - `metadata.yaml` + `cluster-template.yaml` are first-class in this repo.
