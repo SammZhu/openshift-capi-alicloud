@@ -5,7 +5,9 @@ Check namespace and cluster grants before storing bootstrap data. Deny tenant
 access to Secrets, pod creation, CAPI writes and role delegation. Never copy
 an installation or admin kubeconfig. Stop on an existing namespace until
 ownership is verified. See [the migration and OLM checklist](OPERATOR-BUNDLE.md).
-The namespace filter is source-only until a new controller release.
+The released v0.1.26 still uses a Secret informer. On a new source build
+only, use [the named bootstrap reader](OPERATOR-BUNDLE.md#bootstrap-secret-access).
+Keep the Worker API client separate. The installer manages its expiry and rotation.
 
 This provider ships the three artifacts `clusterctl` needs:
 

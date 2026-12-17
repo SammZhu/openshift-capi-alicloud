@@ -1,0 +1,16 @@
+# RBAC only, after every replica runs a build using the direct bootstrap reader.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../rbac
+  - ../worker-access
+patches:
+  - target:
+      kind: ClusterRole
+      name: capa-manager-role
+    patch: |-
+      - op: test
+        path: /rules/6/resources
+        value: [secrets]
+      - op: remove
+        path: /rules/6

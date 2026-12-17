@@ -5,7 +5,9 @@ Check namespace and cluster grants before storing bootstrap data. Deny tenant
 access to Secrets, pod creation, CAPI writes and role delegation. Never copy
 an installation or admin kubeconfig. Stop on an existing namespace until
 ownership is verified. See [the migration and OLM checklist](docs/OPERATOR-BUNDLE.md).
-The namespace filter is source-only until a new controller release.
+The released v0.1.26 still uses a Secret informer. On a new source build
+only, use [the named bootstrap reader](docs/OPERATOR-BUNDLE.md#bootstrap-secret-access).
+Keep the Worker API client separate. The installer manages its expiry and rotation.
 
 [Release v0.1.26](https://github.com/SammZhu/openshift-capi-alicloud/releases/tag/v0.1.26)
 ships `quay.io/samzhu/openshift-capi-alicloud:v0.1.26` for Linux amd64 and
@@ -258,7 +260,7 @@ correct bootstrap Secret already exists.
 
 ```sh
 kubectl create namespace capa-workers &&
-kubectl -n capa-workers create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign
+kubectl -n capa-workers create secret generic caworkers-bootstrap --from-file=value=./worker-bootstrap.ign
 ```
 
 ### 3. Choose one topology and verify before applying
@@ -318,7 +320,7 @@ spec:
         - key: openshift-worker-pool
           value: demo-worker
       userDataSecret:
-        name: my-worker-bootstrap         # optional/legacy fallback — Secret with key
+        name: caworkers-bootstrap         # optional/legacy fallback — Secret with key
                                        # "value" containing ignition JSON. Normally
                                        # CAPI supplies user-data via the owning
                                        # Machine's spec.bootstrap.dataSecretName, so

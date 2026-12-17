@@ -68,9 +68,14 @@ func main() {
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false, "Enable leader election for controller manager.")
 	flag.IntVar(&concurrency, "concurrency", 1, "Number of resources to process simultaneously.")
 	flag.BoolVar(&enableWebhooks, "enable-webhooks", true, "Enable the admission webhooks. Requires serving certs mounted at the webhook server cert dir; disable for local runs without certs.")
-	var workerNamespace string
+	var workerNamespace, bootstrapSecret string
+	flag.StringVar(&bootstrapSecret, "bootstrap-secret", "caworkers-bootstrap", "Only this Secret in the worker namespace may supply instance user data.")
 	flag.StringVar(&workerNamespace, "worker-namespace", "capa-workers", "Single trusted CAPI workload namespace. Set default explicitly only for legacy installations.")
 	flag.Parse()
+	if !infracontroller.ValidBootstrapSecret(bootstrapSecret) {
+		klog.Error("invalid or reserved bootstrap-secret")
+		os.Exit(1)
+	}
 	if len(validation.IsDNS1123Label(workerNamespace)) != 0 {
 		klog.Error("worker-namespace must be a single DNS label")
 		os.Exit(1)
@@ -138,6 +143,7 @@ func main() {
 	}
 
 	if err = (&infracontroller.AlibabaCloudMachineReconciler{
+		BootstrapSecret: bootstrapSecret, BootstrapReader: mgr.GetAPIReader(),
 		WorkerNamespace:           workerNamespace,
 		Client:                    mgr.GetClient(),
 		Scheme:                    mgr.GetScheme(),
