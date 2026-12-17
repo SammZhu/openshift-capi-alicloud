@@ -126,3 +126,78 @@ func TestAbsenceRequiresCompleteNumberedPage(t *testing.T) {
 		}
 	}
 }
+
+// Exercise the SDK request path, including adoption after a process restart.
+// The service retains the token reservation while the tag index catches up.
+func TestLostCreateResponseReentry(t *testing.T) {
+	for _, cloud := range []string{"public", "apsara"} {
+		for _, zones := range []int{1, 3} {
+			t.Run(fmt.Sprintf("%s-%d", cloud, zones), func(t *testing.T) {
+				reservations := map[string]string{}
+				calls := 0
+				for n := 0; n < zones; n++ {
+					uid := fmt.Sprintf("machine-%d", n)
+					zone := fmt.Sprintf("cn-test-%c", 'a'+n)
+					vsw := "vsw-" + zone
+					id := "i-" + uid
+					visible, drift := false, false
+					p := CreateInstanceParams{RegionID: "cn-test", ZoneID: zone, VPCID: "vpc", VSwitchID: vsw, ClientToken: uid,
+						Tags: []Tag{{Key: MachineUIDTagKey, Value: uid}, {Key: ClusterUIDTagKey, Value: "cluster"}, {Key: MachineNamespaceTagKey, Value: "ns"}}}
+					response := func(r *http.Request) string {
+						switch r.Form.Get("Action") {
+						case "RunInstances":
+							calls++
+							if visible || r.Form.Get("ClientToken") != uid || r.Form.Get("VSwitchId") != vsw || r.Form.Get("ZoneId") != zone {
+								t.Fatal("unexpected retry or changed reservation")
+							}
+							reservations[r.Form.Get("ClientToken")] = id
+							return "{}" // service committed, no usable ID in the response
+						case "DescribeInstances":
+							if ids := r.Form.Get("InstanceIds"); ids != "" {
+								if ids != "[\""+id+"\"]" || !visible {
+									t.Fatal("wrong recovery lookup")
+								}
+								actual := vsw
+								if drift {
+									actual = "foreign"
+								}
+								return fmt.Sprintf(`{"PageNumber":1,"TotalCount":1,"Instances":{"Instance":[{"InstanceId":"%s","Status":"Running","RegionId":"cn-test","VpcAttributes":{"VpcId":"vpc","VSwitchId":"%s"},"Tags":{"Tag":[{"TagKey":"%s","TagValue":"%s"},{"TagKey":"%s","TagValue":"cluster"},{"TagKey":"%s","TagValue":"ns"}]}}]}}`, id, actual, MachineUIDTagKey, uid, ClusterUIDTagKey, MachineNamespaceTagKey)
+							}
+							if r.Form.Get("Tag.1.Value") != uid {
+								t.Fatal("lookup escaped machine scope")
+							}
+							size := `"PageSize":100,`
+							if cloud == "apsara" {
+								size = ""
+							}
+							if !visible {
+								return `{"PageNumber":1,` + size + `"TotalCount":0,"Instances":{"Instance":[]}}`
+							}
+							return fmt.Sprintf(`{"PageNumber":1,%s"TotalCount":1,"Instances":{"Instance":[{"InstanceId":"%s","Status":"Running"}]}}`, size, reservations[uid])
+						default:
+							t.Fatalf("unexpected SDK operation %q", r.Form.Get("Action"))
+						}
+						return ""
+					}
+					for i := 0; i < 2; i++ {
+						if _, err := identityClient(t, response).CreateECSInstance(p); err == nil || !strings.Contains(err.Error(), "no instance IDs") {
+							t.Fatalf("lost reply: %v", err)
+						}
+					}
+					visible, drift = true, true
+					if _, err := identityClient(t, response).CreateECSInstance(p); err == nil || !strings.Contains(err.Error(), "network mismatch") {
+						t.Fatalf("drift: %v", err)
+					}
+					drift = false
+					got, err := identityClient(t, response).CreateECSInstance(p)
+					if err != nil || got.InstanceID != id {
+						t.Fatalf("recovered %v, err %v", got, err)
+					}
+				}
+				if len(reservations) != zones || calls != zones*2 {
+					t.Fatalf("calls=%d reservations=%v", calls, reservations)
+				}
+			})
+		}
+	}
+}

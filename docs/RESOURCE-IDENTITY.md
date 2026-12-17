@@ -91,3 +91,17 @@ foreign networks and identities, legacy approvals, lost writes and orphan
 recovery. The optional `make test-integration` uses envtest and simulated ECS.
 For live acceptance use two isolated worker pools, verify all tags and IDs
 before scale-down and verify the second pool retains its original instances.
+
+### Retry after a lost create reply
+
+From the repository root run `go test -count=1 ./pkg/client -run TestLostCreateResponseReentry`.
+This exercises one and three zones with numbered public and private response
+fixtures. A fresh SDK client first sees an empty UID index and retries with the
+same machine UID as ClientToken. Once visible, the matching instance is
+verified by ID and network before reuse. A mismatched vSwitch stops adoption.
+
+The fake service models token retention. It cannot prove gateway idempotency
+or how long a cloud keeps a reservation. During a prolonged outage pause
+provisioning, audit by the original UID and account, and check for duplicates
+before resuming. Recreating the Machine changes the token. Never retry by
+removing the identity annotations or finalizer.

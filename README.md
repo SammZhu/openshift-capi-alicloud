@@ -11,6 +11,9 @@ with the released image. Neither check validates live ECS operations.
 
 Development builds record creation intent before contacting ECS and delay
 finalization after an uncertain create. See [recovery](docs/RESOURCE-IDENTITY.md).
+Run `go test -count=1 ./pkg/client -run TestLostCreateResponseReentry` from
+the repository root to replay delayed UID visibility across one or three zones.
+This uses simulated ECS replies and leaves the v0.1.26 release unchanged.
 The published v0.1.26 image predates these changes.
 
 A [Cluster API (CAPI)](https://cluster-api.sigs.k8s.io/) **infrastructure
