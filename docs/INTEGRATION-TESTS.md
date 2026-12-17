@@ -37,9 +37,12 @@ result. Deterministic and race-free — no `Eventually` polling.
 | Machine | infra cluster not Ready → finalizer + Ready=False/ClusterInfrastructureNotReady + requeue | ✅ |
 | Machine | cluster Ready, no bootstrap (ConfigRef set, DataSecretName nil) → Ready=False/WaitingForBootstrapData + requeue | ✅ |
 | Machine | paused annotation → reconcile skipped, no finalizer | ✅ |
-| Machine | bootstrap ready → CreateECSInstance → providerID set | covered by `createInstance` unit tests; full-Reconcile happy path ⏳ planned |
-| Machine | delete → waits for Terminated before finalizer removal | ⏳ planned |
+| Machine | bootstrap ready → CreateECSInstance → providerID set | TestIntegration_Machine_Lifecycle |
+| Machine | lost reply → restart, delayed visibility and verified deletion | TestIntegration_Machine_InterruptedCreate |
 | CSR | CAPA-backed node CSR auto-approved | ⏳ planned |
+
+The [SDK retry matrix](RESOURCE-IDENTITY.md#retry-after-a-lost-create-reply)
+separately exercises re-entry during normal provisioning without envtest.
 
 ## Notes / findings
 
