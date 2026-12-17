@@ -37,41 +37,49 @@ It runs `kubectl kustomize config/clusterctl` and stamps every object with
 track/move/delete the provider. On a `v*` tag, CI publishes these three files as
 GitHub Release assets automatically (see `.github/workflows/ci.yaml`).
 
-## 2. Local-override layout
+## 2. Local provider repository
 
-Point clusterctl at the artifacts via a provider entry + the overrides tree:
+Use the same absolute-path layout as the kind smoke test. From the checkout
+root, stage the three artifacts in a fresh directory. This replaces only the
+infrastructure provider source. The other providers, cert-manager and images
+still need network access or a separately prepared mirror.
 
-`~/.cluster-api/clusterctl.yaml`
-```yaml
+```sh
+repo="$(mktemp -d)" &&
+  version_dir="$repo/infrastructure-alibabacloud/v0.1.26" &&
+  mkdir -p "$version_dir" &&
+  cp out/infrastructure-components.yaml out/metadata.yaml out/cluster-template.yaml "$version_dir/" &&
+  cat > "$repo/clusterctl.yaml" <<EOF
 providers:
   - name: alibabacloud
-    url: file:///home/you/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.26/infrastructure-components.yaml
+    url: $version_dir/infrastructure-components.yaml
     type: InfrastructureProvider
-```
-
-`~/.cluster-api/overrides/infrastructure-alibabacloud/v0.1.26/`
-```
-infrastructure-components.yaml   # from step 1
-metadata.yaml                    # repo root
-cluster-template.yaml            # templates/cluster-template.yaml
+EOF
 ```
 
 ## 3. Init + generate a worker pool
 
-```
-# Cluster API core must already be present (we self-bundle it via 08a, or use
-# clusterctl init's core provider on a management cluster).
-clusterctl init --config "$HOME/.cluster-api/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26
-
-# Provider Secret (AK/SK) as usual:
-# Static credentials only. Prepare a protected local env file outside the repo
-# with ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
-kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
-  kubectl -n capa-system rollout restart deployment/capa-controller-manager &&
+```sh
+# Fresh management cluster. Verify the context and use clusterctl v1.12.7.
+# CREDENTIALS_FILE is a protected local env file outside Git with
+# ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
+kubectl config current-context &&
+  kubectl create namespace capa-system --dry-run=client -o yaml | kubectl apply -f - &&
+  kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
+  clusterctl init --core cluster-api:v1.12.7 --bootstrap kubeadm:v1.12.7 --control-plane kubeadm:v1.12.7 --config "$repo/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26 &&
   kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
+```
 
+The Deployment requires the Secret at startup. If it exists, stop and verify
+its owner, account and credential mode. Skip only the Secret creation step
+after verification. For an existing OpenShift installation use the original
+Ansible flow instead of initializing another CAPI stack.
+
+Prepare the [worker prerequisites](GETTING-STARTED.md) and set all required variables before generating billable workers.
+
+```sh
 # Generate a worker pool (variables below) and apply:
-clusterctl generate cluster caworkers --config "$HOME/.cluster-api/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26 \
+clusterctl generate cluster caworkers --config "$repo/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26 \
   --kubernetes-version v1.33.0 | kubectl apply -f -
 ```
 
@@ -95,9 +103,9 @@ See [CAPA-DAY2-OPS](https://github.com/SammZhu/alibaba-openshift/blob/main/docs/
 this page against a throwaway **kind** management cluster — hermetically, with **no
 real Alibaba creds and no ECS provisioned**. It:
 
-1. assembles the override layout (via `gen-clusterctl-components.sh` with a real
+1. assembles the local provider repository (via `gen-clusterctl-components.sh` with a real
    pullable image baked in through `CAPA_IMAGE`),
-2. `kind create cluster` + `clusterctl init --infrastructure alibabacloud`,
+2. creates the cluster, seeds the namespace and dummy Secret, then runs the pinned init command,
 3. asserts the provider controller + webhooks come up (**install** path, G3-5),
 4. `clusterctl generate cluster` renders the expected 6 objects and they are
    **admitted** by the webhooks,
@@ -122,7 +130,7 @@ The test isolates kubeconfig and refuses an existing cluster name. After a
 release, check the candidate's `release_digest` against the linux/amd64 child
 of the published index before approving the installer version lock.
 
-Requires `kind` + `clusterctl` (>=v1.11 for the v1beta2 contract) + a container
+Requires `kind` + `clusterctl` (v1.12.7 in CI) + a container
 runtime (docker, else podman with `KIND_EXPERIMENTAL_PROVIDER=podman` and the
 machine bumped to ≥4GiB). `KEEP_CLUSTER=1` leaves the cluster up for debugging.
 

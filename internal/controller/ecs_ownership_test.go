@@ -6,8 +6,10 @@ import (
 	infra "github.com/SammZhu/openshift-capi-alicloud/api/v1beta1"
 	cloud "github.com/SammZhu/openshift-capi-alicloud/pkg/client"
 	"github.com/SammZhu/openshift-capi-alicloud/pkg/client/fake"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
 	"testing"
+	"time"
 )
 
 func bindTestOwner(m *infra.AlibabaCloudMachine) {
@@ -135,4 +137,31 @@ func TestPersistIdentityBeforeCreate(t *testing.T) {
 	if _, err := prepareIdentity(m, c); err == nil {
 		t.Fatal("accepted replacement cluster")
 	}
+}
+
+func TestDelayedAbsenceAcrossRestarts(t *testing.T) {
+	m := machineWithInstance("i-old")
+	m.Status.InstanceID = nil
+	m.Annotations[infra.CreateAttemptAnnotation] = string(m.UID)
+	stamp := metav1.NewTime(time.Now().Add(-10 * time.Minute))
+	m.DeletionTimestamp = &stamp
+	fc := &fake.FakeClient{FindInstanceByTagFn: foundID("")}
+	check := func(wantErr, waiting bool) {
+		t.Helper()
+		r := &AlibabaCloudMachineReconciler{AlibabaCloudClientBuilder: fakeBuilder(fc)}
+		result, err := r.reconcileDelete(context.Background(), m)
+		if (err != nil) != wantErr || (result.RequeueAfter > 0) != waiting || controllerutil.ContainsFinalizer(m, infra.MachineFinalizer) != (wantErr || waiting) {
+			t.Fatal(result, err, m.Annotations)
+		}
+		m = m.DeepCopy()
+	}
+	check(false, true)
+	check(false, true)
+	m.Annotations[emptySince] = time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339Nano)
+	fc.FindInstanceByTagFn = func(_, _, _ string) (string, error) { return "", fmt.Errorf("partial page") }
+	check(true, false)
+	fc.FindInstanceByTagFn = foundID("")
+	check(false, true)
+	m.Annotations[emptySince] = time.Now().Add(-3 * time.Minute).UTC().Format(time.RFC3339Nano)
+	check(false, false)
 }

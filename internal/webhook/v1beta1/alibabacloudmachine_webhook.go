@@ -241,7 +241,7 @@ func validateMachineImmutable(oldM, newM *infrav1.AlibabaCloudMachine) field.Err
 	}
 	immutable(spec.Child("instanceType"), oldM.Spec.InstanceType, newM.Spec.InstanceType)
 	immutable(spec.Child("imageID"), oldM.Spec.ImageID, newM.Spec.ImageID)
-	for _, key := range []string{infrav1.ClusterUIDAnnotation, infrav1.VPCAnnotation} {
+	for _, key := range []string{infrav1.ClusterUIDAnnotation, infrav1.VPCAnnotation, infrav1.CreateAttemptAnnotation} {
 		immutableOnceSet(field.NewPath("metadata", "annotations").Key(key), oldM.Annotations[key], newM.Annotations[key])
 	}
 	immutableOnceSet(spec.Child("regionID"), oldM.Spec.RegionID, newM.Spec.RegionID)

@@ -136,9 +136,22 @@ func (r *AlibabaCloudMachineReconciler) Reconcile(ctx context.Context, req ctrl.
 		alibabaCloudMachine.Status.Ready = false
 		return ctrl.Result{}, err
 	}
-	// The deferred patch must succeed and be observed before any cloud side effects.
-	if changed && alibabaCluster.Status.Ready && (machine.Spec.Bootstrap.DataSecretName != nil || alibabaCloudMachine.Spec.UserDataSecret != nil) {
-		return ctrl.Result{RequeueAfter: time.Second}, nil
+	// Persist intent with the binding before any cloud write. An earlier
+	// reconcile may have installed only the finalizer while waiting for bootstrap.
+	if alibabaCluster.Status.Ready && (machine.Spec.Bootstrap.DataSecretName != nil || alibabaCloudMachine.Spec.UserDataSecret != nil) {
+		if alibabaCloudMachine.Spec.ProviderID == nil && alibabaCloudMachine.Status.InstanceID == nil {
+			switch alibabaCloudMachine.Annotations[infrav1.CreateAttemptAnnotation] {
+			case "":
+				alibabaCloudMachine.Annotations[infrav1.CreateAttemptAnnotation] = string(alibabaCloudMachine.UID)
+				changed = true
+			case string(alibabaCloudMachine.UID):
+			default:
+				return ctrl.Result{}, fmt.Errorf("ECS create attempt belongs to another machine")
+			}
+		}
+		if changed {
+			return ctrl.Result{RequeueAfter: time.Second}, nil
+		}
 	}
 	return r.reconcileNormal(ctx, machine, alibabaCluster, alibabaCloudMachine)
 }
@@ -597,6 +610,9 @@ func (r *AlibabaCloudMachineReconciler) createInstance(
 		return classifyCreateError(createErr)
 	}
 
+	if resp == nil || !instancePattern.MatchString(resp.InstanceID) {
+		return fmt.Errorf("RunInstances did not return a valid instance ID")
+	}
 	instanceID := resp.InstanceID
 	providerID := providerIDFor(region, instanceID)
 	alibabaCloudMachine.Spec.ProviderID = &providerID

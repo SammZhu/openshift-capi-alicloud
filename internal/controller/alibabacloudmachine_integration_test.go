@@ -462,7 +462,7 @@ func TestIntegration_Machine_InterruptedCreate(t *testing.T) {
 		CreateECSInstanceFn: func(p alibabaClient.CreateInstanceParams) (*alibabaClient.CreateInstanceResponse, error) {
 			creates++
 			bound := getMachine(t, key)
-			if !controllerutil.ContainsFinalizer(bound, infrav1.MachineFinalizer) || bound.Spec.RegionID != "cn-wulanchabu" || bound.Annotations[ownerUID] == "" {
+			if !controllerutil.ContainsFinalizer(bound, infrav1.MachineFinalizer) || bound.Spec.RegionID != "cn-wulanchabu" || bound.Annotations[ownerUID] == "" || bound.Annotations[infrav1.CreateAttemptAnnotation] != string(m.UID) {
 				t.Fatal("missing durable identity")
 			}
 			for _, tag := range p.Tags {
@@ -478,6 +478,9 @@ func TestIntegration_Machine_InterruptedCreate(t *testing.T) {
 			return instance, nil
 		},
 		DescribeInstanceByIDFn: func(id string) (*alibabaClient.InstanceDescription, error) {
+			if instance == "" {
+				return nil, nil
+			}
 			return &alibabaClient.InstanceDescription{InstanceID: id, Region: "cn-wulanchabu", Tags: tags, Status: "Running"}, nil
 		},
 		DeleteECSInstanceFn: func(id string, _ bool) error { deleted = id; return nil },
@@ -502,6 +505,13 @@ func TestIntegration_Machine_InterruptedCreate(t *testing.T) {
 	if err := k8sClient.Delete(ctx, got); err != nil {
 		t.Fatal(err)
 	}
+	instance = "" // Tag index lags behind RunInstances.
+	res := reconcileMachine(t, newMachineReconciler(fc), m)
+	waiting := getMachine(t, key)
+	if res.RequeueAfter == 0 || waiting.Annotations[emptySince] == "" || !controllerutil.ContainsFinalizer(waiting, infrav1.MachineFinalizer) || deleted != "" {
+		t.Fatal("first empty lookup released the machine")
+	}
+	instance = "i-lost"
 	reconcileMachine(t, newMachineReconciler(fc), m)
 	if deleted != "i-lost" || !controllerutil.ContainsFinalizer(getMachine(t, key), infrav1.MachineFinalizer) {
 		t.Fatal("missing protected release")

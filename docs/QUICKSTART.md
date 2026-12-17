@@ -24,7 +24,7 @@ pool, and asserts the whole path actually works — install → render → webho
 admission → the external control plane reconciles → the machine reaches the
 Alibaba SDK. **Hermetic: dummy credentials, nothing is provisioned in the cloud.**
 
-**Prerequisites** (all `brew install …` on macOS): `kind`, `clusterctl` (≥ v1.11),
+**Prerequisites** (all `brew install …` on macOS): `kind`, `clusterctl` (v1.12.7 in CI),
 `kubectl`, `python3`, PyYAML, and a container runtime — Docker if present, otherwise
 Podman (bump the Podman machine to ≥ 4 GiB).
 
@@ -78,14 +78,25 @@ providers:
     url: https://github.com/SammZhu/openshift-capi-alicloud/releases/download/v0.1.26/infrastructure-components.yaml
     type: InfrastructureProvider
 EOF
-clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
-
+# Fresh management cluster. Verify the context and use clusterctl v1.12.7.
+# CREDENTIALS_FILE is a protected local env file outside Git with
+# ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
+kubectl config current-context &&
+  kubectl create namespace capa-system --dry-run=client -o yaml | kubectl apply -f - &&
+  kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
+  clusterctl init --core cluster-api:v1.12.7 --bootstrap kubeadm:v1.12.7 --control-plane kubeadm:v1.12.7 --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26 &&
+  kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
 ```
+
+The Deployment requires the Secret at startup. If it exists, stop and verify
+its owner, account and credential mode. Skip only the Secret creation step
+after verification. For an existing OpenShift installation use the original
+Ansible flow instead of initializing another CAPI stack.
 
 ### 2. Prepare worker bootstrap data
 
 Use a dedicated management namespace (the examples use `default`) and an unused
-cluster name (`demo`). Configure controller credentials and prepare the existing
+cluster name (`demo`). Prepare the existing
 cluster's worker Ignition as described in [Getting started](GETTING-STARTED.md).
 Ensure CAPI has workload API access through the `demo-kubeconfig` Secret in that
 namespace. Keep kubeconfig and bootstrap data out of Git. Skip creation if the

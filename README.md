@@ -9,6 +9,10 @@ and [installs the commit image with clusterctl on kind](docs/CLUSTERCTL.md#kind-
 with zero workers. For a local check use `SMOKE_WORKERS=0 make test-clusterctl-smoke`
 with the released image. Neither check validates live ECS operations.
 
+Development builds record creation intent before contacting ECS and delay
+finalization after an uncertain create. See [recovery](docs/RESOURCE-IDENTITY.md).
+The published v0.1.26 image predates these changes.
+
 A [Cluster API (CAPI)](https://cluster-api.sigs.k8s.io/) **infrastructure
 provider for Alibaba Cloud**. It manages the lifecycle of Alibaba Cloud ECS
 worker machines — create, scale, multi-AZ spread, health remediation, delete —
@@ -36,7 +40,7 @@ plane on top of an externally-installed control plane).
 
 | This provider | CAPI contract | CAPI library (go.mod) | Kubernetes (tested) | clusterctl |
 |---|---|---|---|---|
-| `v0.1.x` | `v1beta2` | `v1.12.11` | 1.31 – 1.33 | ≥ `v1.11` |
+| `v0.1.x` | `v1beta2` | `v1.12.11` | 1.31 – 1.33 | `v1.12.7` in CI |
 
 Webhook serving certificates are issued by **cert-manager** on vanilla Kubernetes
 (the `clusterctl` artifacts; `clusterctl init` installs cert-manager) or by
@@ -209,14 +213,25 @@ providers:
     type: InfrastructureProvider
 EOF
 
-clusterctl init --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26
+# Fresh management cluster. Verify the context and use clusterctl v1.12.7.
+# CREDENTIALS_FILE is a protected local env file outside Git with
+# ALIBABA_CLOUD_ACCESS_KEY_ID and ALIBABA_CLOUD_ACCESS_KEY_SECRET.
+kubectl config current-context &&
+  kubectl create namespace capa-system --dry-run=client -o yaml | kubectl apply -f - &&
+  kubectl -n capa-system create secret generic alibaba-creds --from-env-file="${CREDENTIALS_FILE:?}" &&
+  clusterctl init --core cluster-api:v1.12.7 --bootstrap kubeadm:v1.12.7 --control-plane kubeadm:v1.12.7 --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26 &&
+  kubectl -n capa-system rollout status deployment/capa-controller-manager --timeout=180s
 ```
 
-See [docs/CLUSTERCTL.md](docs/CLUSTERCTL.md) for the override layout, generating a
+The Deployment requires the Secret at startup. If it exists, stop and verify
+its owner, account and credential mode. Skip only the Secret creation step
+after verification. For an existing OpenShift installation use the original
+Ansible flow instead of initializing another CAPI stack.
+
+See [docs/CLUSTERCTL.md](docs/CLUSTERCTL.md) for the local provider repository, generating a
 worker pool with `clusterctl generate cluster`, and the hermetic kind smoke test.
 
-**Alternative — raw manifests** (e.g. OpenShift, where service-ca issues the
-webhook cert; this is what the ansible flow applies):
+**Manual reference for OpenShift**. Requires CAPI core, service-ca, the namespace and the verified Secret above.
 
 ```sh
 kubectl apply -k config/default    # CRDs + RBAC + controller + webhooks (service-ca)
@@ -225,7 +240,7 @@ kubectl apply -k config/default    # CRDs + RBAC + controller + webhooks (servic
 ### 2. Prepare worker bootstrap data
 
 Use a dedicated management namespace (the examples use `default`) and an unused
-cluster name (`demo`). Configure controller credentials and prepare the existing
+cluster name (`demo`). Prepare the existing
 cluster's worker Ignition as described in [Getting started](docs/GETTING-STARTED.md).
 Ensure CAPI has workload API access through the `demo-kubeconfig` Secret in that
 namespace. Keep kubeconfig and bootstrap data out of Git. Skip creation if the
