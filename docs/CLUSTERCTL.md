@@ -1,5 +1,12 @@
 # Using this provider with clusterctl
 
+**Worker trust boundary.** Reserve `capa-workers` for platform administrators.
+Check namespace and cluster grants before storing bootstrap data. Deny tenant
+access to Secrets, pod creation, CAPI writes and role delegation. Never copy
+an installation or admin kubeconfig. Stop on an existing namespace until
+ownership is verified. See [the migration and OLM checklist](OPERATOR-BUNDLE.md).
+The namespace filter is source-only until a new controller release.
+
 This provider ships the three artifacts `clusterctl` needs:
 
 | File | Role |
@@ -80,7 +87,7 @@ Prepare the [worker prerequisites](GETTING-STARTED.md) and set all required vari
 ```sh
 # Generate a worker pool (variables below) and apply:
 clusterctl generate cluster caworkers --config "$repo/clusterctl.yaml" --infrastructure alibabacloud:v0.1.26 \
-  --kubernetes-version v1.33.0 | kubectl apply -f -
+  --target-namespace capa-workers --kubernetes-version v1.33.0 | kubectl apply -f -
 ```
 
 ### Template variables

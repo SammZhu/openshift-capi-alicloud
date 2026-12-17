@@ -76,6 +76,7 @@ jobs:
           echo '6da460460a9b4b28de70c8c2bdbc8c87ba6595b83104e0ae8152cf9a11e468d8  clusterctl' | sha256sum -c -
           sudo install -m 0755 kind clusterctl /usr/local/bin/
           python3 -m pip install PyYAML
+          make verify-manifests
       - name: Exercise this checkout without provisioning workers
         env:
           CAPA_IMAGE: localhost/capa:${{ github.sha }}

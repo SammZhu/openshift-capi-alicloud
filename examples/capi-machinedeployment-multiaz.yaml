@@ -4,7 +4,7 @@ apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
 kind: AlibabaCloudCluster
 metadata:
   name: demo
-  namespace: default
+  namespace: capa-workers
 spec:
   region: FILL_IN_ALIBABA_REGION
   bootImageID: FILL_IN_ALIBABA_BOOT_IMAGE_ID
@@ -24,7 +24,7 @@ apiVersion: controlplane.cluster.x-k8s.io/v1beta1
 kind: AlibabaCloudControlPlane
 metadata:
   name: demo
-  namespace: default
+  namespace: capa-workers
   labels:
     cluster.x-k8s.io/cluster-name: demo
 spec:
@@ -38,7 +38,7 @@ apiVersion: cluster.x-k8s.io/v1beta2
 kind: Cluster
 metadata:
   name: demo
-  namespace: default
+  namespace: capa-workers
 spec:
   controlPlaneRef:
     apiGroup: controlplane.cluster.x-k8s.io
@@ -53,7 +53,7 @@ apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
 kind: AlibabaCloudMachineTemplate
 metadata:
   name: demo-worker
-  namespace: default
+  namespace: capa-workers
 spec:
   template:
     spec:
@@ -79,7 +79,7 @@ metadata:
   labels:
     cluster.x-k8s.io/cluster-name: demo
   name: demo-workers-a
-  namespace: default
+  namespace: capa-workers
 spec:
   clusterName: demo
   replicas: 1
@@ -109,7 +109,7 @@ metadata:
   labels:
     cluster.x-k8s.io/cluster-name: demo
   name: demo-workers-b
-  namespace: default
+  namespace: capa-workers
 spec:
   clusterName: demo
   replicas: 1
@@ -139,7 +139,7 @@ metadata:
   labels:
     cluster.x-k8s.io/cluster-name: demo
   name: demo-workers-c
-  namespace: default
+  namespace: capa-workers
 spec:
   clusterName: demo
   replicas: 1
@@ -167,7 +167,7 @@ apiVersion: cluster.x-k8s.io/v1beta2
 kind: MachineHealthCheck
 metadata:
   name: demo-mhc
-  namespace: default
+  namespace: capa-workers
 spec:
   clusterName: demo
   selector:

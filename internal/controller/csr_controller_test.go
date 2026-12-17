@@ -145,6 +145,17 @@ func TestHasPendingMachine(t *testing.T) {
 		t.Error("expected pending: machine has no node yet")
 	}
 
+	scoped := &CertificateSigningRequestReconciler{Client: r.Client, WorkerNamespace: "capa-workers"}
+	if ok, err := scoped.hasPendingMachine(context.Background(), []infrav1.AlibabaCloudMachine{*m}); err != nil || ok {
+		t.Fatalf("foreign pending machine: %v %v", ok, err)
+	}
+	deleting := m.DeepCopy()
+	deleting.Namespace = scoped.WorkerNamespace
+	now := metav1.Now()
+	deleting.DeletionTimestamp = &now
+	if ok, err := scoped.hasPendingMachine(context.Background(), []infrav1.AlibabaCloudMachine{*deleting}); err != nil || ok {
+		t.Fatalf("deleting pending machine: %v %v", ok, err)
+	}
 	// The node for the machine has joined → not pending.
 	c2 := fake.NewClientBuilder().WithScheme(s).
 		WithObjects(node("w1node", "alicloud://cn-x/i-1")).Build()

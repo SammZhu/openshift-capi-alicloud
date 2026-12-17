@@ -1,5 +1,12 @@
 # openshift-capi-alicloud
 
+**Worker trust boundary.** Reserve `capa-workers` for platform administrators.
+Check namespace and cluster grants before storing bootstrap data. Deny tenant
+access to Secrets, pod creation, CAPI writes and role delegation. Never copy
+an installation or admin kubeconfig. Stop on an existing namespace until
+ownership is verified. See [the migration and OLM checklist](docs/OPERATOR-BUNDLE.md).
+The namespace filter is source-only until a new controller release.
+
 [Release v0.1.26](https://github.com/SammZhu/openshift-capi-alicloud/releases/tag/v0.1.26)
 ships `quay.io/samzhu/openshift-capi-alicloud:v0.1.26` for Linux amd64 and
 three clusterctl assets. Before upgrading, [audit unfinished ECS creates](docs/RESOURCE-IDENTITY.md).
@@ -242,7 +249,7 @@ kubectl apply -k config/default    # CRDs + RBAC + controller + webhooks (servic
 
 ### 2. Prepare worker bootstrap data
 
-Use a dedicated management namespace (the examples use `default`) and an unused
+Use a dedicated management namespace (the examples use `capa-workers`) and an unused
 cluster name (`demo`). Prepare the existing
 cluster's worker Ignition as described in [Getting started](docs/GETTING-STARTED.md).
 Ensure CAPI has workload API access through the `demo-kubeconfig` Secret in that
@@ -250,7 +257,8 @@ namespace. Keep kubeconfig and bootstrap data out of Git. Skip creation if the
 correct bootstrap Secret already exists.
 
 ```sh
-kubectl -n default create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign
+kubectl create namespace capa-workers &&
+kubectl -n capa-workers create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign
 ```
 
 ### 3. Choose one topology and verify before applying
@@ -270,13 +278,13 @@ if test -s my-workers.yaml && ! grep -q FILL_IN my-workers.yaml; then
   kubectl apply --dry-run=server --validate=strict -f my-workers.yaml &&
     kubectl apply -f my-workers.yaml
 fi
-kubectl -n default get machinedeployments.cluster.x-k8s.io,machines.cluster.x-k8s.io,alibabacloudmachines
+kubectl -n capa-workers get machinedeployments.cluster.x-k8s.io,machines.cluster.x-k8s.io,alibabacloudmachines
 ```
 
 ### 4. Scale one worker pool
 
 ```sh
-kubectl -n default scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2
+kubectl -n capa-workers scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2
 ```
 
 Use `demo-workers-b` or `demo-workers-c` for the additional zones. Track desired
@@ -291,7 +299,7 @@ apiVersion: infrastructure.cluster.x-k8s.io/v1beta1
 kind: AlibabaCloudMachineTemplate
 metadata:
   name: my-worker
-  namespace: default
+  namespace: capa-workers
 spec:
   template:
     spec:
