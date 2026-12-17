@@ -39,6 +39,7 @@ const uninitializedTaintKey = "node.cloudprovider.kubernetes.io/uninitialized"
 
 // AlibabaCloudClusterReconciler reconciles an AlibabaCloudCluster object.
 type AlibabaCloudClusterReconciler struct {
+	WorkerNamespace string
 	client.Client
 	Scheme                    *runtime.Scheme
 	Log                       logr.Logger
@@ -75,6 +76,9 @@ func (r *AlibabaCloudClusterReconciler) SetupWithManager(ctx context.Context, mg
 
 // Reconcile handles AlibabaCloudCluster reconciliation.
 func (r *AlibabaCloudClusterReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
+	if r.WorkerNamespace != "" && req.Namespace != r.WorkerNamespace {
+		return ctrl.Result{}, nil
+	}
 	log := ctrl.LoggerFrom(ctx)
 
 	alibabaCluster := &infrav1.AlibabaCloudCluster{}

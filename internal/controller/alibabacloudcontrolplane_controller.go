@@ -48,6 +48,7 @@ import (
 // (and therefore MachineDeployment readiness) without representing the masters as
 // Cluster API Machines.
 type AlibabaCloudControlPlaneReconciler struct {
+	WorkerNamespace string
 	client.Client
 	Scheme *runtime.Scheme
 	Log    logr.Logger
@@ -69,6 +70,9 @@ func (r *AlibabaCloudControlPlaneReconciler) SetupWithManager(ctx context.Contex
 
 // Reconcile handles AlibabaCloudControlPlane reconciliation.
 func (r *AlibabaCloudControlPlaneReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
+	if r.WorkerNamespace != "" && req.Namespace != r.WorkerNamespace {
+		return ctrl.Result{}, nil
+	}
 	log := ctrl.LoggerFrom(ctx)
 
 	cp := &cpv1.AlibabaCloudControlPlane{}

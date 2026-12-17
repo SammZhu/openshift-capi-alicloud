@@ -38,7 +38,7 @@ func TestWorkerExamples(t *testing.T) {
 				if len(o.Object) == 0 {
 					continue
 				}
-				if o.GetNamespace() != "default" {
+				if o.GetNamespace() != "capa-workers" {
 					t.Fatalf("%s namespace mismatch", o.GetName())
 				}
 				o.SetNamespace(ns)
@@ -80,9 +80,9 @@ func TestWorkerExamples(t *testing.T) {
 				for _, command := range []string{
 					"examples/" + file,
 					"cp examples/capi-machinedeployment.yaml my-workers.yaml",
-					"kubectl -n default create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign",
+					"kubectl -n capa-workers create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign",
 					"kubectl apply --dry-run=server --validate=strict -f my-workers.yaml",
-					"kubectl -n default scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2",
+					"kubectl -n capa-workers scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2",
 				} {
 					if !strings.Contains(string(doc), command) {
 						t.Fatalf("stale worker instructions in %s: missing %s", path, command)

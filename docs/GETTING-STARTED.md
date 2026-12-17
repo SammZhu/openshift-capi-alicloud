@@ -1,5 +1,12 @@
 # Getting Started
 
+**Worker trust boundary.** Reserve `capa-workers` for platform administrators.
+Check namespace and cluster grants before storing bootstrap data. Deny tenant
+access to Secrets, pod creation, CAPI writes and role delegation. Never copy
+an installation or admin kubeconfig. Stop on an existing namespace until
+ownership is verified. See [the migration and OLM checklist](OPERATOR-BUNDLE.md).
+The namespace filter is source-only until a new controller release.
+
 > Upgrading existing workers to v0.1.26? First [audit ECS ownership](RESOURCE-IDENTITY.md).
 > Resolve incomplete creates and missing identity tags before resuming scaling.
 
@@ -101,7 +108,8 @@ non-NVMe-only if your image is virtio:
   and put it in a Secret with a `value` key:
 
 ```sh
-kubectl -n default create secret generic my-worker-bootstrap \
+kubectl create namespace capa-workers &&
+kubectl -n capa-workers create secret generic my-worker-bootstrap \
   --from-file=value=./worker-bootstrap.ign   # or your cloud-init userdata
 ```
 
@@ -120,7 +128,7 @@ consistently if using another cluster name.
 For clusterctl, set the variables (from steps 1 & 2) and render the template, then apply:
 
 ```sh
-export CLUSTER_NAME=demo NAMESPACE=default KUBERNETES_VERSION=v1.33.0
+export CLUSTER_NAME=demo NAMESPACE=capa-workers KUBERNETES_VERSION=v1.33.0
 export ALIBABA_REGION=cn-wulanchabu ALIBABA_AZ=cn-wulanchabu-a
 export ALIBABA_VSWITCH_ID=vsw-... ALIBABA_SECURITY_GROUP_ID=sg-...
 export ALIBABA_RAM_ROLE_NAME=my-worker-role ALIBABA_BOOT_IMAGE_ID=m-...
@@ -130,7 +138,7 @@ export WORKER_BOOTSTRAP_SECRET=my-worker-bootstrap
 #           CONTROL_PLANE_ENDPOINT_PORT (6443)
 
 clusterctl generate cluster "$CLUSTER_NAME" --config "$HOME/.cluster-api/alibabacloud-v0.1.26.yaml" --infrastructure alibabacloud:v0.1.26 \
-  --kubernetes-version "$KUBERNETES_VERSION" | kubectl apply -f -
+  --target-namespace capa-workers --kubernetes-version "$KUBERNETES_VERSION" | kubectl apply -f -
 ```
 
 This renders six objects: `Cluster`, `AlibabaCloudCluster`,

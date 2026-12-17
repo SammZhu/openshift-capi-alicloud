@@ -23,11 +23,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/klog/v2"
 	"k8s.io/klog/v2/klogr"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/cache"
 	"sigs.k8s.io/controller-runtime/pkg/controller"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
@@ -66,7 +68,13 @@ func main() {
 	flag.BoolVar(&enableLeaderElection, "leader-elect", false, "Enable leader election for controller manager.")
 	flag.IntVar(&concurrency, "concurrency", 1, "Number of resources to process simultaneously.")
 	flag.BoolVar(&enableWebhooks, "enable-webhooks", true, "Enable the admission webhooks. Requires serving certs mounted at the webhook server cert dir; disable for local runs without certs.")
+	var workerNamespace string
+	flag.StringVar(&workerNamespace, "worker-namespace", "capa-workers", "Single trusted CAPI workload namespace. Set default explicitly only for legacy installations.")
 	flag.Parse()
+	if len(validation.IsDNS1123Label(workerNamespace)) != 0 {
+		klog.Error("worker-namespace must be a single DNS label")
+		os.Exit(1)
+	}
 
 	ctrl.SetLogger(klogr.New())
 	setupLog := ctrl.Log.WithName("setup")
@@ -75,6 +83,7 @@ func main() {
 	setupLog.Info("Resolved Alibaba Cloud credential mode", "source", alibabaClient.CredentialSource())
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
+		Cache:                  cache.Options{DefaultNamespaces: map[string]cache.Config{workerNamespace: {}}},
 		Scheme:                 scheme,
 		Metrics:                metricsserver.Options{BindAddress: metricsAddr},
 		HealthProbeBindAddress: healthAddr,
@@ -116,6 +125,7 @@ func main() {
 	}
 
 	if err = (&infracontroller.AlibabaCloudClusterReconciler{
+		WorkerNamespace:           workerNamespace,
 		Client:                    mgr.GetClient(),
 		Scheme:                    mgr.GetScheme(),
 		Log:                       ctrl.Log.WithName("controllers").WithName("AlibabaCloudCluster"),
@@ -128,6 +138,7 @@ func main() {
 	}
 
 	if err = (&infracontroller.AlibabaCloudMachineReconciler{
+		WorkerNamespace:           workerNamespace,
 		Client:                    mgr.GetClient(),
 		Scheme:                    mgr.GetScheme(),
 		Log:                       ctrl.Log.WithName("controllers").WithName("AlibabaCloudMachine"),
@@ -138,24 +149,27 @@ func main() {
 	}
 
 	if err = (&infracontroller.CertificateSigningRequestReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Log:    ctrl.Log.WithName("controllers").WithName("CSR"),
+		WorkerNamespace: workerNamespace,
+		Client:          mgr.GetClient(),
+		Scheme:          mgr.GetScheme(),
+		Log:             ctrl.Log.WithName("controllers").WithName("CSR"),
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "CSR")
 		os.Exit(1)
 	}
 
 	if err = (&infracontroller.AlibabaCloudControlPlaneReconciler{
-		Client: mgr.GetClient(),
-		Scheme: mgr.GetScheme(),
-		Log:    ctrl.Log.WithName("controllers").WithName("AlibabaCloudControlPlane"),
+		WorkerNamespace: workerNamespace,
+		Client:          mgr.GetClient(),
+		Scheme:          mgr.GetScheme(),
+		Log:             ctrl.Log.WithName("controllers").WithName("AlibabaCloudControlPlane"),
 	}).SetupWithManager(ctx, mgr, controller.Options{MaxConcurrentReconciles: concurrency}); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "AlibabaCloudControlPlane")
 		os.Exit(1)
 	}
 
 	if err = (&infracontroller.AlibabaCloudMachineTemplateReconciler{
+		WorkerNamespace:           workerNamespace,
 		Client:                    mgr.GetClient(),
 		Scheme:                    mgr.GetScheme(),
 		Log:                       ctrl.Log.WithName("controllers").WithName("AlibabaCloudMachineTemplate"),

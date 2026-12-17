@@ -134,6 +134,7 @@ demo: test-clusterctl-smoke ## 5-minute hermetic demo: install the provider on k
 .PHONY: verify-bundle
 verify-bundle: ## Verify the OLM CSV deployment + version stay in sync (G12 invariant)
 	python3 hack/verify-bundle-sync.py
+	python3 hack/check-olm-draft.py
 
 # Assert the whole manifest SSOT is consistent: the OLM bundle CRDs match
 # config/crd/bases (run `make generate` to resync), plus verify-bundle. This is the

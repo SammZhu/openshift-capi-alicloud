@@ -28,6 +28,7 @@ const defaultMaxPodsPerNode = 110
 // — there is no live Node to copy from then. Instance-type specs are static, so
 // the (rate-limited) DescribeInstanceTypes result is cached per instanceType.
 type AlibabaCloudMachineTemplateReconciler struct {
+	WorkerNamespace string
 	client.Client
 	Scheme                    *runtime.Scheme
 	Log                       logr.Logger
@@ -38,6 +39,9 @@ type AlibabaCloudMachineTemplateReconciler struct {
 }
 
 func (r *AlibabaCloudMachineTemplateReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	if r.WorkerNamespace != "" && req.Namespace != r.WorkerNamespace {
+		return ctrl.Result{}, nil
+	}
 	log := ctrl.LoggerFrom(ctx)
 
 	tmpl := &infrav1.AlibabaCloudMachineTemplate{}

@@ -33,7 +33,7 @@ set -euo pipefail
 
 CLUSTER="${CLUSTER:-capa-smoke}"
 PROVIDER_NS=capa-system
-WORKLOAD_NS=default
+WORKLOAD_NS=capa-workers
 K8S_VERSION="${K8S_VERSION:-v1.33.0}"
 WORKER_BOOTSTRAP_SECRET="${WORKER_BOOTSTRAP_SECRET:-capa-smoke-bootstrap}"
 
@@ -192,6 +192,7 @@ got="$(echo "$kinds" | tr ' ' '\n' | grep -v '^$' | sort | tr '\n' ' ' | sed 's/
 if [ "$got" = "$expect" ]; then ok "rendered the expected 6 object kinds"; else bad "kinds mismatch; got [$got] want [$expect]"; fi
 
 # ---- dummy bootstrap secret so the Machine has bootstrap data --------------
+kubectl create namespace "$WORKLOAD_NS"
 kubectl -n "$WORKLOAD_NS" create secret generic "$WORKER_BOOTSTRAP_SECRET" \
   --from-literal=value="#cloud-config (smoke dummy)" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null

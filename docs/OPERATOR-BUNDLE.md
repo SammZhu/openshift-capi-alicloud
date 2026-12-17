@@ -1,15 +1,34 @@
-# OLM bundle (community-operator prep — P6-DIST.0)
+# Worker isolation and OLM distribution hold
 
-A ready-to-iterate **OLM bundle** for the channel-B distribution path (OperatorHub
-community operator). This is *preparation only*: the bundle validates locally and
-its metadata is complete, but the PR to the community-operators repos must wait
-until the operator is proven on a live cluster (the hosted pipeline deploys it).
+The supported install path uses Kustomize or clusterctl. The v0.1.26 controller
+still watches across namespaces. Do not pass the new flag to that image.
+Before upgrading, inventory all CAPI objects, including pending deletions.
 
-> **Do not submit the PR yet.** This bundle is content/packaging; on-cluster
-> behavior is validated separately (B2/#69 + hardening). Submit after that passes.
+```sh
+kubectl get clusters.cluster.x-k8s.io,alibabacloudmachines.infrastructure.cluster.x-k8s.io -A
+kubectl get rolebindings -A
+kubectl get clusterrolebindings
+make verify-manifests
+```
 
-The separate v0.1.26 provider release publishes the controller image and
-clusterctl assets. The OLM bundle below retains its own release cycle.
+New source defaults to `--worker-namespace=capa-workers`. The cache and
+namespaced reconcilers are restricted to one namespace. Node and CSR access
+remain cluster-wide. An existing pool requires its original namespace
+(e.g. explicit `--worker-namespace=default` on a **new build** only) until drained.
+Do not move live objects or change their UID or namespace tags. If pools span
+namespaces, stop before upgrading. Review cluster-wide RBAC separately.
+The filter does not retract API grants or change serving CSR policy.
+
+## OLM Classic hold
+
+Keep the CSV offline. The build recipe is disabled. CI checks the five owned
+namespaced CRDs, aggregation labels and wildcard grants. Before re-enabling
+distribution, require a digest-pinned reviewed controller, a single trusted
+worker namespace, scoped RBAC and live install/upgrade/uninstall tests.
+For [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022)
+verify the OCP fix, OLMConfig role aggregation disablement, exceptions,
+admin/edit/view rules and existing bindings in every target namespace.
+A passing static check does not authorize publication.
 
 ## Layout
 
@@ -20,13 +39,13 @@ bundle/
     infrastructure.cluster.x-k8s.io_alibabacloud{clusters,machines,*templates}.yaml
   metadata/annotations.yaml          # package, channels, com.redhat.openshift.versions
   tests/scorecard/config.yaml        # scorecard suite
-bundle.Dockerfile                    # builds the bundle image
+bundle.Dockerfile.disabled           # reference only
 ```
 
 - Package: `cluster-api-provider-alibabacloud`, channel `alpha`, version `0.1.22`.
 - OCP range: `com.redhat.openshift.versions: v4.16-v4.20`.
 - Install modes: `AllNamespaces` (cluster-scoped provider) + `OwnNamespace`.
-- Owned CRDs: AlibabaCloud{Cluster,Machine,ClusterTemplate,MachineTemplate}; `alm-examples` for each.
+- Owned CRDs: AlibabaCloud{Cluster,Machine,ClusterTemplate,MachineTemplate,ControlPlane}; `alm-examples` for each.
 - The CSV `install` embeds the controller Deployment + clusterPermissions
   (kept in sync with the kustomize SSOT `config/manager/deployment.yaml` +
   `config/rbac/` — `make verify-bundle` enforces it).
@@ -83,5 +102,4 @@ These are **validation-time / P6-DIST.2-3** items, not fixable offline:
 | image by digest | ⚠️ | CSV uses a tag; pin `containerImage` + `relatedImages` to a digest (P6-DIST.4) |
 | multi-arch (amd64+arm64) | ⚠️ | confirm CI buildx emits arm64 (P6-DIST.4) |
 
-✅ = ready now · ⚠️ = deferred to P6-DIST.4 (certification readiness), not a blocker
-for the community channel.
+✅ = ready now · ⚠️ = deferred to P6-DIST.4 (certification readiness), publication remains blocked.

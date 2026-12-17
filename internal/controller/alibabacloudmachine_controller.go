@@ -35,6 +35,7 @@ import (
 
 // AlibabaCloudMachineReconciler reconciles an AlibabaCloudMachine object.
 type AlibabaCloudMachineReconciler struct {
+	WorkerNamespace string
 	client.Client
 	Scheme                    *runtime.Scheme
 	Log                       logr.Logger
@@ -71,6 +72,9 @@ func (r *AlibabaCloudMachineReconciler) SetupWithManager(ctx context.Context, mg
 
 // Reconcile handles AlibabaCloudMachine reconciliation.
 func (r *AlibabaCloudMachineReconciler) Reconcile(ctx context.Context, req ctrl.Request) (_ ctrl.Result, reterr error) {
+	if r.WorkerNamespace != "" && req.Namespace != r.WorkerNamespace {
+		return ctrl.Result{}, nil
+	}
 	log := ctrl.LoggerFrom(ctx)
 
 	alibabaCloudMachine := &infrav1.AlibabaCloudMachine{}

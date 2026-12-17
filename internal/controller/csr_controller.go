@@ -54,6 +54,7 @@ const (
 // +kubebuilder:rbac:groups=certificates.k8s.io,resources=signers,resourceNames=kubernetes.io/kube-apiserver-client-kubelet;kubernetes.io/kubelet-serving,verbs=approve
 // +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch
 type CertificateSigningRequestReconciler struct {
+	WorkerNamespace string
 	client.Client
 	Scheme *runtime.Scheme
 	Log    logr.Logger
@@ -127,7 +128,7 @@ func (r *CertificateSigningRequestReconciler) shouldApprove(
 	nodeName := strings.TrimPrefix(x509cr.Subject.CommonName, nodeUserPrefix)
 
 	machines := &infrav1.AlibabaCloudMachineList{}
-	if err := r.List(ctx, machines); err != nil {
+	if err := r.List(ctx, machines, client.InNamespace(r.WorkerNamespace)); err != nil {
 		return false, "", err
 	}
 
@@ -201,7 +202,7 @@ func (r *CertificateSigningRequestReconciler) hasPendingMachine(ctx context.Cont
 	}
 	for i := range machines {
 		m := &machines[i]
-		if m.Spec.ProviderID == nil || m.Status.InstanceID == nil {
+		if !m.DeletionTimestamp.IsZero() || (r.WorkerNamespace != "" && m.Namespace != r.WorkerNamespace) || m.Spec.ProviderID == nil || m.Status.InstanceID == nil {
 			continue
 		}
 		if _, ok := joined[providerInstanceID(*m.Spec.ProviderID)]; !ok {
