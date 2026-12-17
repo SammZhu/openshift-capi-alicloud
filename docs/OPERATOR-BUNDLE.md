@@ -103,3 +103,43 @@ These are **validation-time / P6-DIST.2-3** items, not fixable offline:
 | multi-arch (amd64+arm64) | ⚠️ | confirm CI buildx emits arm64 (P6-DIST.4) |
 
 ✅ = ready now · ⚠️ = deferred to P6-DIST.4 (certification readiness), publication remains blocked.
+
+## Bootstrap Secret access
+
+From a checkout of this branch, verify the manifests with
+`python3 hack/test-worker-rbac.py` (kubectl and PyYAML). The current v0.1.26
+release is unchanged. The compatibility ClusterRole in this checkout still
+needs cluster-wide Secret get/list/watch for that image. The controller does
+not need to write Secrets. Previously published artifacts retain their old
+permissions. Do not apply the scoped role to the published image.
+
+A new build reads a single Secret via the API reader without a Secret informer.
+Both Machine bootstrap and legacy userDataSecret must match
+`--bootstrap-secret=caworkers-bootstrap` in `--worker-namespace=capa-workers`.
+Do not use a kubeconfig or provider credentials as user data. Use one trusted
+bootstrap source per controller. Check existing pool and standalone references
+before upgrading. For custom names change both flags, Role, RoleBinding and
+pool references together. Dynamic per-machine Secret names are incompatible
+with this static setup.
+
+For an isolated source build with the default names, verify the existing
+namespace, pool and Secret ownership. Once **all** replicas run the new build,
+apply only RBAC from the repository root. The example assumes the standard
+provider account in capa-system. Check the diff before applying. A diff exit
+status of 1 indicates changes.
+
+```sh
+kubectl diff -k config/scoped
+kubectl apply -k config/scoped
+actor=system:serviceaccount:capa-system:capa-controller-manager
+kubectl auth can-i get secret/caworkers-bootstrap -n capa-workers --as="$actor"
+kubectl auth can-i get secret/caworkers-kubeconfig -n capa-workers --as="$actor"
+kubectl auth can-i list secrets -A --as="$actor"
+```
+
+Expect yes, no, no. Check unrelated bindings if either denial fails. Reapplying
+the compatibility manifests restores the wider read grant. Before rolling back
+to v0.1.26, restore the reviewed compatibility RBAC with
+`kubectl apply -k config/rbac`. The separate CAPI core controller still needs
+its workload kubeconfig. Only the installer rotates that token. Do not grant
+the infrastructure provider TokenRequest permissions.

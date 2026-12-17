@@ -57,7 +57,7 @@ func TestWorkerExamples(t *testing.T) {
 					bootstrap, _, _ := unstructured.NestedString(o.Object, "spec", "template", "spec", "bootstrap", "dataSecretName")
 					pool, _, _ := unstructured.NestedString(o.Object, "spec", "selector", "matchLabels", "pool")
 					labels, _, _ := unstructured.NestedStringMap(o.Object, "spec", "template", "metadata", "labels")
-					if !zones[fd] || pools[o.GetName()] || bootstrap != "my-worker-bootstrap" || pool != o.GetName() || labels["pool"] != pool || labels["worker-set"] != "demo" {
+					if !zones[fd] || pools[o.GetName()] || bootstrap != "caworkers-bootstrap" || pool != o.GetName() || labels["pool"] != pool || labels["worker-set"] != "demo" {
 						t.Fatalf("invalid pool %s (%s)", o.GetName(), fd)
 					}
 					pools[o.GetName()] = true
@@ -80,7 +80,7 @@ func TestWorkerExamples(t *testing.T) {
 				for _, command := range []string{
 					"examples/" + file,
 					"cp examples/capi-machinedeployment.yaml my-workers.yaml",
-					"kubectl -n capa-workers create secret generic my-worker-bootstrap --from-file=value=./worker-bootstrap.ign",
+					"kubectl -n capa-workers create secret generic caworkers-bootstrap --from-file=value=./worker-bootstrap.ign",
 					"kubectl apply --dry-run=server --validate=strict -f my-workers.yaml",
 					"kubectl -n capa-workers scale machinedeployments.cluster.x-k8s.io demo-workers-a --replicas=2",
 				} {

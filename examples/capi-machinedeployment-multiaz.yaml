@@ -95,7 +95,7 @@ spec:
         worker-set: demo
     spec:
       bootstrap:
-        dataSecretName: my-worker-bootstrap
+        dataSecretName: caworkers-bootstrap
       clusterName: demo
       failureDomain: FILL_IN_ZONE_A
       infrastructureRef:
@@ -125,7 +125,7 @@ spec:
         worker-set: demo
     spec:
       bootstrap:
-        dataSecretName: my-worker-bootstrap
+        dataSecretName: caworkers-bootstrap
       clusterName: demo
       failureDomain: FILL_IN_ZONE_B
       infrastructureRef:
@@ -155,7 +155,7 @@ spec:
         worker-set: demo
     spec:
       bootstrap:
-        dataSecretName: my-worker-bootstrap
+        dataSecretName: caworkers-bootstrap
       clusterName: demo
       failureDomain: FILL_IN_ZONE_C
       infrastructureRef:

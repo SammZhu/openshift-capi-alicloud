@@ -35,7 +35,7 @@ CLUSTER="${CLUSTER:-capa-smoke}"
 PROVIDER_NS=capa-system
 WORKLOAD_NS=capa-workers
 K8S_VERSION="${K8S_VERSION:-v1.33.0}"
-WORKER_BOOTSTRAP_SECRET="${WORKER_BOOTSTRAP_SECRET:-capa-smoke-bootstrap}"
+WORKER_BOOTSTRAP_SECRET="${WORKER_BOOTSTRAP_SECRET:-caworkers-bootstrap}"
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
@@ -193,6 +193,19 @@ if [ "$got" = "$expect" ]; then ok "rendered the expected 6 object kinds"; else 
 
 # ---- dummy bootstrap secret so the Machine has bootstrap data --------------
 kubectl create namespace "$WORKLOAD_NS"
+# Exercise the scoped RBAC with the locally built direct reader only.
+if [ "${CAPA_LOAD_LOCAL:-0}" = 1 ]; then
+  [ "$WORKER_BOOTSTRAP_SECRET" = caworkers-bootstrap ] || exit 2
+  kubectl apply -k "$here/config/scoped"
+  actor="system:serviceaccount:$PROVIDER_NS:capa-controller-manager"
+  kubectl auth can-i get secret/caworkers-bootstrap -n "$WORKLOAD_NS" --as="$actor"
+  for probe in "get secret/caworkers-kubeconfig" "list secrets" "patch secret/caworkers-bootstrap" "create secrets"; do
+    read -r verb resource <<< "$probe"
+    rc=0
+    result="$(kubectl auth can-i "$verb" "$resource" -n "$WORKLOAD_NS" --as="$actor")" || rc=$?
+    [ "$rc" = 1 ] && [ "$result" = no ] || exit 1
+  done
+fi
 kubectl -n "$WORKLOAD_NS" create secret generic "$WORKER_BOOTSTRAP_SECRET" \
   --from-literal=value="#cloud-config (smoke dummy)" \
   --dry-run=client -o yaml | kubectl apply -f - >/dev/null

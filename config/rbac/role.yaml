@@ -25,7 +25,12 @@ rules:
     resources: [clusters, machines, machines/status]
     verbs: [get, list, watch]
   - apiGroups: [""]
-    resources: [secrets, events]
+    # The pinned v0.1.26 client uses a Secret informer. The source overlay
+    # drops this rule and binds one named GET separately in the Worker namespace.
+    resources: [secrets]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
     verbs: [get, list, watch, create, update, patch]
   - apiGroups: [coordination.k8s.io]
     resources: [leases]

@@ -28,6 +28,8 @@ def check(docs):
             install = spec["install"]["spec"]
             for grant in install.get("permissions", []) + install.get("clusterPermissions", []):
                 for rule in grant["rules"]:
+                    if "secrets" in rule.get("resources", []):
+                        raise ValueError("no cluster-wide Secret access in draft")
                     if any("*" in v for values in rule.values() for v in values):
                         raise ValueError("wildcard grant")
         else:

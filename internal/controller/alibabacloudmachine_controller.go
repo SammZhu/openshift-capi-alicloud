@@ -17,6 +17,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/validation"
 	clusterv1 "sigs.k8s.io/cluster-api/api/core/v1beta2"
 	"sigs.k8s.io/cluster-api/util"
 	"sigs.k8s.io/cluster-api/util/annotations"
@@ -36,6 +37,8 @@ import (
 // AlibabaCloudMachineReconciler reconciles an AlibabaCloudMachine object.
 type AlibabaCloudMachineReconciler struct {
 	WorkerNamespace string
+	BootstrapSecret string
+	BootstrapReader client.Reader
 	client.Client
 	Scheme                    *runtime.Scheme
 	Log                       logr.Logger
@@ -46,7 +49,7 @@ type AlibabaCloudMachineReconciler struct {
 // +kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=alibabacloudmachines/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=infrastructure.cluster.x-k8s.io,resources=alibabacloudmachines/finalizers,verbs=update
 // +kubebuilder:rbac:groups=cluster.x-k8s.io,resources=machines;machines/status,verbs=get;list;watch
-// +kubebuilder:rbac:groups="",resources=secrets,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=secrets,verbs=get
 
 // SetupWithManager sets up the controller with the Manager.
 func (r *AlibabaCloudMachineReconciler) SetupWithManager(ctx context.Context, mgr ctrl.Manager, options controller.Options) error {
@@ -753,20 +756,36 @@ func (r *AlibabaCloudMachineReconciler) getUserData(
 		return "", nil
 	}
 
+	// Both the workload kubeconfig and bootstrap data have a "value" key.
+	// Compare the reference before any API read (including the legacy path).
+	if r.WorkerNamespace == "" || m.Namespace != r.WorkerNamespace || machine.Namespace != m.Namespace ||
+		!ValidBootstrapSecret(r.BootstrapSecret) || secretName != r.BootstrapSecret || r.BootstrapReader == nil {
+		return "", errors.New("bootstrap Secret is outside the configured worker boundary")
+	}
 	secret := &corev1.Secret{}
-	if err := r.Get(ctx, client.ObjectKey{
+	if err := r.BootstrapReader.Get(ctx, client.ObjectKey{
 		Namespace: m.Namespace,
 		Name:      secretName,
 	}, secret); err != nil {
 		return "", fmt.Errorf("failed to get bootstrap/user-data secret %q: %w", secretName, err)
 	}
+	if secret.DeletionTimestamp != nil || (secret.Type != corev1.SecretTypeOpaque && secret.Type != "") ||
+		(secret.Labels[clusterv1.ClusterNameLabel] != "" && secret.Labels[clusterv1.ClusterNameLabel] != machine.Spec.ClusterName) {
+		return "", errors.New("unexpected bootstrap Secret type, cluster or deletion state")
+	}
 	raw, ok := secret.Data["value"]
-	if !ok {
+	if !ok || len(raw) == 0 {
 		return "", fmt.Errorf("bootstrap/user-data secret %q has no 'value' key", secretName)
 	}
 	// Secret.Data is already raw bytes (k8s base64-decodes it on retrieval).
 	// ECS RunInstances expects a base64-encoded string.
 	return base64.StdEncoding.EncodeToString(raw), nil
+}
+
+// ValidBootstrapSecret excludes management credentials even if misconfigured.
+func ValidBootstrapSecret(name string) bool {
+	return len(validation.IsDNS1123Subdomain(name)) == 0 && !strings.HasSuffix(name, "-kubeconfig") &&
+		name != "kubeconfig" && name != "alibaba-creds"
 }
 
 // defaultMaxUserDataBytes is the ECS RunInstances UserData size limit. Beyond

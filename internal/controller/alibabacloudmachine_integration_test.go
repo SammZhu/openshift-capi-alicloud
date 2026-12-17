@@ -26,9 +26,10 @@ import (
 	fakeclient "github.com/SammZhu/openshift-capi-alicloud/pkg/client/fake"
 )
 
-func newMachineReconciler(fc *fakeclient.FakeClient) *AlibabaCloudMachineReconciler {
+func newMachineReconciler(fc *fakeclient.FakeClient, ns string) *AlibabaCloudMachineReconciler {
 	return &AlibabaCloudMachineReconciler{
-		Client:                    k8sClient,
+		Client:          k8sClient,
+		WorkerNamespace: ns, BootstrapSecret: "bootstrap", BootstrapReader: k8sClient,
 		Scheme:                    testScheme,
 		AlibabaCloudClientBuilder: fakeBuilder(fc),
 	}
@@ -179,7 +180,7 @@ func readyCond(m *infrav1.AlibabaCloudMachine) *metav1.Condition {
 func TestIntegration_Machine_ClusterInfraNotReady(t *testing.T) {
 	ns := freshNamespace(t)
 	ali := makeMachineFixture(t, ns, machineOpts{clusterReady: false, withBootstrap: true})
-	r := newMachineReconciler(&fakeclient.FakeClient{})
+	r := newMachineReconciler(&fakeclient.FakeClient{}, ns)
 
 	res := reconcileMachine(t, r, ali)
 	if res.RequeueAfter == 0 {
@@ -199,7 +200,7 @@ func TestIntegration_Machine_ClusterInfraNotReady(t *testing.T) {
 func TestIntegration_Machine_WaitingForBootstrap(t *testing.T) {
 	ns := freshNamespace(t)
 	ali := makeMachineFixture(t, ns, machineOpts{clusterReady: true, withBootstrap: false})
-	r := newMachineReconciler(&fakeclient.FakeClient{})
+	r := newMachineReconciler(&fakeclient.FakeClient{}, ns)
 
 	res := reconcileMachine(t, r, ali)
 	if res.RequeueAfter == 0 {
@@ -215,7 +216,7 @@ func TestIntegration_Machine_WaitingForBootstrap(t *testing.T) {
 func TestIntegration_Machine_PausedSkips(t *testing.T) {
 	ns := freshNamespace(t)
 	ali := makeMachineFixture(t, ns, machineOpts{clusterReady: true, withBootstrap: true, paused: true})
-	r := newMachineReconciler(&fakeclient.FakeClient{})
+	r := newMachineReconciler(&fakeclient.FakeClient{}, ns)
 
 	reconcileMachine(t, r, ali)
 
@@ -276,7 +277,7 @@ func TestIntegration_Machine_Lifecycle(t *testing.T) {
 		},
 		DeleteECSInstanceFn: func(id string, _ bool) error { deleted = id; return nil },
 	}
-	r := newMachineReconciler(fc)
+	r := newMachineReconciler(fc, ns)
 
 	// Persist the deletion binding before issuing RunInstances.
 	reconcileMachine(t, r, ali)
@@ -390,7 +391,8 @@ func TestIntegration_Machine_WatchHardensWhenNodeRefBindsLater(t *testing.T) {
 		t.Fatalf("create manager: %v", err)
 	}
 	r := &AlibabaCloudMachineReconciler{
-		Client:                    mgr.GetClient(),
+		Client:          mgr.GetClient(),
+		WorkerNamespace: ali.Namespace, BootstrapSecret: "bootstrap", BootstrapReader: mgr.GetAPIReader(),
 		Scheme:                    testScheme,
 		Log:                       ctrl.Log.WithName("test-machine-watch"),
 		AlibabaCloudClientBuilder: fakeBuilder(fc),
@@ -485,17 +487,17 @@ func TestIntegration_Machine_InterruptedCreate(t *testing.T) {
 		},
 		DeleteECSInstanceFn: func(id string, _ bool) error { deleted = id; return nil },
 	}
-	r := newMachineReconciler(fc)
+	r := newMachineReconciler(fc, m.Namespace)
 	r.Client = conflictBindingClient{k8sClient}
 	if _, err := r.Reconcile(ctx, req); err == nil || creates != 0 {
 		t.Fatalf("failed binding must prevent create: %v, creates=%d", err, creates)
 	}
-	reconcileMachine(t, newMachineReconciler(fc), m)
+	reconcileMachine(t, newMachineReconciler(fc, m.Namespace), m)
 	if creates != 0 {
 		t.Fatal("created before reading back the binding")
 	}
 	// Restart after persistence, lose the create response, then delete without a recorded ID.
-	if _, err := newMachineReconciler(fc).Reconcile(ctx, req); err == nil || creates != 1 {
+	if _, err := newMachineReconciler(fc, m.Namespace).Reconcile(ctx, req); err == nil || creates != 1 {
 		t.Fatalf("expected lost response: %v, creates=%d", err, creates)
 	}
 	got := getMachine(t, key)
@@ -506,18 +508,18 @@ func TestIntegration_Machine_InterruptedCreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	instance = "" // Tag index lags behind RunInstances.
-	res := reconcileMachine(t, newMachineReconciler(fc), m)
+	res := reconcileMachine(t, newMachineReconciler(fc, m.Namespace), m)
 	waiting := getMachine(t, key)
 	if res.RequeueAfter == 0 || waiting.Annotations[emptySince] == "" || !controllerutil.ContainsFinalizer(waiting, infrav1.MachineFinalizer) || deleted != "" {
 		t.Fatal("first empty lookup released the machine")
 	}
 	instance = "i-lost"
-	reconcileMachine(t, newMachineReconciler(fc), m)
+	reconcileMachine(t, newMachineReconciler(fc, m.Namespace), m)
 	if deleted != "i-lost" || !controllerutil.ContainsFinalizer(getMachine(t, key), infrav1.MachineFinalizer) {
 		t.Fatal("missing protected release")
 	}
 	instance = ""
-	reconcileMachine(t, newMachineReconciler(fc), m)
+	reconcileMachine(t, newMachineReconciler(fc, m.Namespace), m)
 	if err := k8sClient.Get(ctx, key, got); !apierrors.IsNotFound(err) || creates != 1 {
 		t.Fatalf("cleanup: %v creates=%d", err, creates)
 	}

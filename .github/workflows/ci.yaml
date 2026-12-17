@@ -77,6 +77,7 @@ jobs:
           sudo install -m 0755 kind clusterctl /usr/local/bin/
           python3 -m pip install PyYAML
           make verify-manifests
+          python3 hack/test-worker-rbac.py
       - name: Exercise this checkout without provisioning workers
         env:
           CAPA_IMAGE: localhost/capa:${{ github.sha }}

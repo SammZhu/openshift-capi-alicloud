@@ -517,8 +517,8 @@ func TestGetUserData_PrefersMachineBootstrap(t *testing.T) {
 		Data:       map[string][]byte{"value": []byte("hello-ignition")},
 	}
 	cl := fake.NewClientBuilder().WithScheme(s).WithObjects(secret).Build()
-	r := &AlibabaCloudMachineReconciler{Client: cl}
-	machine := &clusterv1.Machine{Spec: clusterv1.MachineSpec{
+	r := &AlibabaCloudMachineReconciler{BootstrapReader: cl, WorkerNamespace: "default", BootstrapSecret: "boot-secret"}
+	machine := &clusterv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}, Spec: clusterv1.MachineSpec{
 		Bootstrap: clusterv1.Bootstrap{DataSecretName: ptr("boot-secret")},
 	}}
 	m := &infrav1.AlibabaCloudMachine{ObjectMeta: metav1.ObjectMeta{Namespace: "default"}}
@@ -1270,5 +1270,46 @@ func TestIdentityTagsCannotBeOverridden(t *testing.T) {
 	}
 	if _, ok := got["kubernetes.io/cluster/other"]; ok {
 		t.Fatal("custom ownership tag accepted")
+	}
+}
+
+func TestBootstrapIsolation(t *testing.T) {
+	for _, name := range []string{"", "*", "alibaba-creds", "other-kubeconfig", "kubeconfig", "../../bad"} {
+		if ValidBootstrapSecret(name) {
+			t.Fatalf("accepted %q", name)
+		}
+	}
+	s := newTestScheme(t)
+	if err := corev1.AddToScheme(s); err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		name, ns, cluster string
+		kind              corev1.SecretType
+		legacy, allowed   bool
+	}{
+		{"boot", "workers", "target", corev1.SecretTypeOpaque, true, true},
+		{"boot", "workers", "other", corev1.SecretTypeOpaque, false, false},
+		{"boot", "workers", "target", corev1.SecretTypeServiceAccountToken, false, false},
+		{"boot", "elsewhere", "target", corev1.SecretTypeOpaque, false, false},
+		{"target-kubeconfig", "workers", "target", corev1.SecretTypeOpaque, false, false},
+		{"target-kubeconfig", "workers", "target", corev1.SecretTypeOpaque, true, false},
+		{"other", "workers", "target", corev1.SecretTypeOpaque, false, false},
+	} {
+		secret := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: tc.name, Namespace: tc.ns, Labels: map[string]string{clusterv1.ClusterNameLabel: tc.cluster}}, Type: tc.kind, Data: map[string][]byte{"value": []byte("private")}}
+		reader := fake.NewClientBuilder().WithScheme(s).WithObjects(secret).Build()
+		r := &AlibabaCloudMachineReconciler{BootstrapReader: reader, WorkerNamespace: "workers", BootstrapSecret: "boot"}
+		machine := &clusterv1.Machine{ObjectMeta: metav1.ObjectMeta{Namespace: tc.ns}}
+		machine.Spec.ClusterName = "target"
+		infra := &infrav1.AlibabaCloudMachine{ObjectMeta: metav1.ObjectMeta{Namespace: tc.ns}}
+		if tc.legacy {
+			infra.Spec.UserDataSecret = &corev1.LocalObjectReference{Name: tc.name}
+		} else {
+			machine.Spec.Bootstrap.DataSecretName = &tc.name
+		}
+		value, err := r.getUserData(context.Background(), machine, infra)
+		if (err == nil) != tc.allowed || (value != "") != tc.allowed {
+			t.Errorf("%+v: %v", tc, err)
+		}
 	}
 }
