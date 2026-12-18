@@ -21,8 +21,22 @@ The filter does not retract API grants or change serving CSR policy.
 
 ## OLM Classic hold
 
-Keep the CSV offline. The build recipe is disabled. CI checks the five owned
-namespaced CRDs, aggregation labels and wildcard grants. Before re-enabling
+Keep the CSV offline. The build recipe is disabled. From the checkout root
+with Python 3, PyYAML, Make and kubectl installed, run both CI checks.
+
+```sh
+make verify-manifests
+python3 hack/test-worker-rbac.py
+```
+
+The first checks one CSV, five unique namespaced CRDs, their served versions,
+the controller account and RBAC including name-restricted CSR approvals. The
+draft omits direct-install Secret reads, deployment discovery and template
+status access. It cannot substitute for the installed provider. The second
+renders all three RBAC paths and checks binding subjects, aggregation and
+bootstrap access. Stop on drift and review each change against the controller.
+Do not add rules just to silence a failed comparison.
+Before re-enabling
 distribution, require a digest-pinned reviewed controller, a single trusted
 worker namespace, scoped RBAC and live install/upgrade/uninstall tests.
 For [RHSB-2026-022](https://access.redhat.com/security/vulnerabilities/RHSB-2026-022)
@@ -47,8 +61,8 @@ bundle.Dockerfile.disabled           # reference only
 - Install modes: `AllNamespaces` (cluster-scoped provider) + `OwnNamespace`.
 - Owned CRDs: AlibabaCloud{Cluster,Machine,ClusterTemplate,MachineTemplate,ControlPlane}; `alm-examples` for each.
 - The CSV `install` embeds the controller Deployment + clusterPermissions
-  (kept in sync with the kustomize SSOT `config/manager/deployment.yaml` +
-  `config/rbac/` — `make verify-bundle` enforces it).
+  checked against `config/manager/deployment.yaml` and the subset of
+  `config/rbac/` described above.
 - `webhookdefinitions`: the 1 mutating + 2 validating webhooks (from
   `config/webhook/`); under OLM the **service-ca cert volume is removed** —
   OLM provisions the webhook Service + serving cert itself.

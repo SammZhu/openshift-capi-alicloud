@@ -7,6 +7,8 @@ an installation or admin kubeconfig. Stop on an existing namespace until
 ownership is verified. See [the migration and OLM checklist](docs/OPERATOR-BUNDLE.md).
 The released v0.1.26 still uses a Secret informer. On a new source build
 only, use [the named bootstrap reader](docs/OPERATOR-BUNDLE.md#bootstrap-secret-access).
+OLM distribution remains on hold. Run `make verify-manifests` and
+`python3 hack/test-worker-rbac.py` before changing the draft or direct RBAC.
 Keep the Worker API client separate. The installer manages its expiry and rotation.
 
 [Release v0.1.26](https://github.com/SammZhu/openshift-capi-alicloud/releases/tag/v0.1.26)
@@ -56,7 +58,7 @@ plane on top of an externally-installed control plane).
 
 Webhook serving certificates are issued by **cert-manager** on vanilla Kubernetes
 (the `clusterctl` artifacts; `clusterctl init` installs cert-manager) or by
-**OpenShift service-ca** on OpenShift (the ansible / OLM path). Same controller
+**OpenShift service-ca** on OpenShift (the Ansible deployment). Same controller
 image and contract on both — see [docs/CLUSTERCTL.md](docs/CLUSTERCTL.md).
 
 ## Overview
