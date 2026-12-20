@@ -1,0 +1,57 @@
+---
+- name: Verify the capa source candidate without publishing images
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    root: "{{ playbook_dir | dirname }}"
+    crd: config/crd/bases/infrastructure.cluster.x-k8s.io_alibabacloudmachinetemplates.yaml
+    cases:
+      - TestDeletionProof
+      - TestPersistIdentityBeforeCreate
+      - TestDelayedAbsenceAcrossRestarts
+      - TestGetUserData_PrefersMachineBootstrap
+  tasks:
+    - name: Require an immutable source checkout
+      ansible.builtin.command:
+        argv: [git, rev-parse, HEAD]
+        chdir: "{{ root }}"
+      register: head
+      changed_when: false
+    - name: Refuse uncommitted controller or schema changes
+      ansible.builtin.command:
+        argv: [git, status, --porcelain, --untracked-files=all, --, internal, api, config, go.mod, go.sum]
+        chdir: "{{ root }}"
+      register: dirty
+      changed_when: false
+    - name: Bind the public schema to the reviewed digest
+      ansible.builtin.stat:
+        path: "{{ root }}/{{ crd }}"
+        checksum_algorithm: sha256
+      register: schema
+    - ansible.builtin.assert:
+        that:
+          - not ansible_check_mode
+          - head.stdout == expected_source
+          - dirty.stdout == ''
+          - schema.stat.isreg and not schema.stat.islnk
+          - schema.stat.checksum == '685b75c5c1d5765f5d026c256c3717a122c1a36b46f2ee7236642915bfe8c49b'
+    - name: Exercise the candidate safety cases without cluster access
+      ansible.builtin.command:
+        argv: [go, test, -mod=readonly, -count=1, -v, -run, "^({{ cases | join('|') }})$", ./internal/controller]
+        chdir: "{{ root }}"
+      changed_when: false
+      register: suite
+    - name: Reject renamed or skipped cases even when go test returned success
+      ansible.builtin.assert:
+        that: "('--- PASS: ' ~ item ~ ' (') in suite.stdout"
+      loop: "{{ cases }}"
+    - name: Report source evidence only
+      ansible.builtin.debug:
+        msg:
+          component: capa
+          source: "{{ head.stdout }}"
+          schema: "{{ schema.stat.checksum }}"
+          cases: "{{ cases }}"
+          live: false
+          imageVerified: false
