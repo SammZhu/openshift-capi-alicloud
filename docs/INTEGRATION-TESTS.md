@@ -51,3 +51,13 @@ separately exercises re-entry during normal provisioning without envtest.
 - Our `AlibabaCloudCluster` CRD enforces `controlPlaneEndpoint` at creation
   (`minProperties:1`), so the reconciler's "endpoint missing → requeue" branch is
   defensive and cannot be reached through the API.
+
+## AEVP candidate verification
+
+Run from a clean repository root with ansible-core 2.18, the Go version in go.mod and cached modules for offline use. Use the independently reviewed full commit ID for `expected_source`. For a local self-check run
+
+```sh
+ansible-playbook -i localhost, ansible/verify-candidate.yml -e "expected_source=$(git rev-parse HEAD)"
+```
+
+CI checks the checkout commit, tracked schema digest and named ECS deletion, identity persistence and bootstrap tests. Review schema changes before updating the digest. Record the commit and checksum with the AEVP candidate. The result covers source only. Keep the current release v0.1.26 until a separately approved build has been verified by digest.

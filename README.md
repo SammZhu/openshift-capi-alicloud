@@ -1,5 +1,7 @@
 # openshift-capi-alicloud
 
+For AEVP source qualification see [candidate verification](docs/INTEGRATION-TESTS.md#aevp-candidate-verification).
+
 **Worker trust boundary.** Reserve `capa-workers` for platform administrators.
 Check namespace and cluster grants before storing bootstrap data. Deny tenant
 access to Secrets, pod creation, CAPI writes and role delegation. Never copy
