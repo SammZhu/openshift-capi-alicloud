@@ -1,8 +1,10 @@
-# CAPA workload identity (P2.4 source build)
+# CAPA workload identity (P2.6 source build)
 
 This is an offline integration candidate. The default manifest, v0.1.26 image,
 OLM bundle, installer and existing Secret remain unchanged. Do not use the
 sample with an older image or an operator that will revert the patch.
+
+See [P2.6 candidate build and offline scan](OIDC-CANDIDATE.md) for the reviewed artifact required by Phase 08.
 
 ## Offline acceptance
 

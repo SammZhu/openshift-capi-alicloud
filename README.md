@@ -108,6 +108,8 @@ from the source root with a populated Go module cache.
 ansible-playbook -i localhost, ansible/verify-oidc.yml
 ```
 
+For a local Linux amd64 image and a gated offline Trivy scan see [P2.6 candidate build](docs/OIDC-CANDIDATE.md). No image is published by this path.
+
 Without OIDC settings the [legacy order](docs/RAM-POLICY.md) remains explicit
 ECS role, RoleArn AssumeRole with a base key, static key, then ECS metadata
 discovery. OIDC rejects mixed credentials. Inline Ignition remains the default. See [optional OIDC OSS offload](docs/OIDC.md#optional-ignition-offload-p24) for oversized data.
