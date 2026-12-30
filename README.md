@@ -99,20 +99,18 @@ In this mode:
 
 ### Authentication (since v0.1.2)
 
-The Alibaba Cloud Go SDK's `NewClientWithOptions` does **not** auto-discover
-credentials when passed a nil credential — it returns
-`SDK.UnsupportedCredential`.  The controller resolves credentials explicitly,
-in order (`pkg/client/capi.go` → `resolveCredential`):
+This branch adds opt-in [projected OIDC and STS credentials](docs/OIDC.md)
+for the controller. The released v0.1.26 image and the default Deployment
+still use the existing Secret installation path. Run the offline check
+from the source root with a populated Go module cache.
 
-1. **AccessKey from environment** — `ALIBABA_CLOUD_ACCESS_KEY_{ID,SECRET}`
-   (also accepts the older `ALIBABACLOUD_*` spelling).  Inject via a Secret +
-   `envFrom` on the controller Deployment — see the `alibaba-creds` pattern in
-   `config/manager/deployment.yaml`.
-2. **ECS RAM role** — when `ALIBABA_CLOUD_ECS_METADATA` names the role to assume.
-3. nil — preserves loud-failure for an empty environment.
+```sh
+ansible-playbook -i localhost, ansible/verify-oidc.yml
+```
 
-> Earlier docs claimed "no AK/SK required (RAM role instance principal)".
-> That was never correct with the upstream SDK behaviour; fixed in v0.1.2.
+Without OIDC settings the [legacy order](docs/RAM-POLICY.md) remains explicit
+ECS role, RoleArn AssumeRole with a base key, static key, then ECS metadata
+discovery. OIDC rejects mixed credentials. Use inline Ignition for this pilot.
 
 ## Architecture
 
@@ -198,7 +196,7 @@ and downstream automation behave predictably:
 - OpenShift cluster installed on Alibaba Cloud (Agent-based or Assisted Installer)
 - CAPI CRDs installed on the cluster
 - Alibaba Cloud credentials for the controller (see [Authentication](#authentication-since-v012)):
-  either an AccessKey pair injected via Secret + `envFrom`, or an ECS RAM role
+  for the default deployment use a Secret with a base key and role ARN, a static key, or an ECS role
   named through `ALIBABA_CLOUD_ECS_METADATA`. The principal needs
   `AliyunECSFullAccess` (or a scoped policy for
   RunInstances/StopInstance/DeleteInstance/DescribeInstances).
@@ -359,7 +357,7 @@ See `examples/capi-machinedeployment-multiaz.yaml` for the full multi-AZ example
 | [docs/GETTING-STARTED.md](docs/GETTING-STARTED.md) | **Start here** — end-to-end: prerequisites, install, credentials, worker bootstrap, create a pool, verify, troubleshooting. |
 | [docs/CLUSTERCTL.md](docs/CLUSTERCTL.md) | Install via `clusterctl` (metadata / components / cluster-template) + the kind smoke. |
 | [docs/OPERATOR-BUNDLE.md](docs/OPERATOR-BUNDLE.md) | OLM bundle (CSV / owned CRDs / webhookdefinitions) — community-operator prep. |
-| [docs/RAM-POLICY.md](docs/RAM-POLICY.md) | Controller credential modes (ECS RAM role / RoleArn AssumeRole / AccessKey) + minimal RAM policy. |
+| [docs/RAM-POLICY.md](docs/RAM-POLICY.md) | Controller credential modes (OIDC / ECS RAM role / RoleArn AssumeRole / AccessKey) + minimal RAM policy. |
 | [docs/INTEGRATION-TESTS.md](docs/INTEGRATION-TESTS.md) | envtest integration harness (`make test-integration`). |
 
 > `config/` is the kustomize **SSOT** for the deployment manifests (CRDs + RBAC +

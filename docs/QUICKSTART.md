@@ -1,5 +1,7 @@
 # Quick Start
 
+The install steps below retain the released Secret workflow. For the opt-in source build see [OIDC offline validation](OIDC.md). Do not combine the two credential sources.
+
 **Worker trust boundary.** Reserve `capa-workers` for platform administrators.
 Check namespace and cluster grants before storing bootstrap data. Deny tenant
 access to Secrets, pod creation, CAPI writes and role delegation. Never copy

@@ -1,0 +1,60 @@
+---
+- name: Verify the CAPA OIDC integration offline
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    root: "{{ playbook_dir | dirname }}"
+    deployment: "{{ lookup('file', root + '/config/manager/deployment.yaml') | from_yaml }}"
+    pod: "{{ deployment.spec.template.spec }}"
+    patch: "{{ lookup('file', root + '/docs/oidc/manager.patch.yaml') | from_yaml }}"
+    manager: "{{ patch.spec.template.spec.containers[0] }}"
+    projection: "{{ patch.spec.template.spec.volumes[0] }}"
+  tasks:
+    - name: Verify the legacy default and the opt-in strategic merge patch
+      ansible.builtin.assert:
+        that:
+          - deployment.metadata.name == patch.metadata.name
+          - deployment.metadata.namespace == patch.metadata.namespace
+          - pod.serviceAccountName == 'capa-controller-manager'
+          - pod.containers[0].name == manager.name
+          - pod.containers[0].envFrom[0].secretRef.name == 'alibaba-creds'
+          - not pod.containers[0].envFrom[0].secretRef.optional
+          - manager.envFrom is none
+          - manager.volumeMounts[0].readOnly
+          - manager.volumeMounts[0].name == projection.name
+          - projection.projected.sources[0].serviceAccountToken.audience == 'sts.aliyuncs.com'
+          - manager.env | length == 4
+          - token_path == manager.volumeMounts[0].mountPath ~ '/' ~ projection.projected.sources[0].serviceAccountToken.path
+      vars:
+        token_path: "{{ manager.env | selectattr('name', 'equalto', 'ALIBABA_CLOUD_OIDC_TOKEN_FILE') | map(attribute='value') | first }}"
+    - name: Exercise SDK signing, rotation, failure and legacy precedence with local doubles
+      ansible.builtin.command:
+        chdir: "{{ root }}"
+        argv:
+          - go
+          - test
+          - -count=1
+          - -v
+          - -mod=readonly
+          - -run
+          - '^(TestOIDC|TestResolveCredential|TestCredentialSource)'
+          - ./pkg/client
+      environment:
+        GOPROXY: "off"
+        GOTOOLCHAIN: local
+      changed_when: false
+      register: suite
+      no_log: true
+    - name: Require explicit passes for both authentication paths
+      ansible.builtin.assert:
+        that: "('--- PASS: ' ~ item ~ ' (') in suite.stdout"
+      loop:
+        - TestOIDCDeployment
+        - TestOIDCConfig
+        - TestOIDCController
+        - TestOIDCRotation
+        - TestOIDCRedaction
+        - TestResolveCredential_Precedence
+        - TestResolveCredential_RoleArnSessionOverrides
+        - TestCredentialSource_NoSecrets

@@ -43,6 +43,9 @@ func ossEndpointFor(endpoint, region string) string {
 // OSS offload requires AccessKey credentials in the environment; a bare ECS
 // RAM-role credential is not wired here.
 func (c *alibabacloudClient) newOSSClient(endpoint, region string) (*oss.Client, error) {
+	if oidcSelected() {
+		return nil, fmt.Errorf("OSS ignition offload is unavailable in OIDC mode")
+	}
 	ak := firstNonEmpty("ALIBABA_CLOUD_ACCESS_KEY_ID", "ALIBABACLOUD_ACCESS_KEY_ID")
 	sk := firstNonEmpty("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "ALIBABACLOUD_ACCESS_KEY_SECRET")
 	if ak == "" || sk == "" {

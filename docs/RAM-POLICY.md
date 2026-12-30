@@ -1,7 +1,7 @@
 # Controller credentials & minimal RAM policy (P3-CAPA.30)
 
 The CAPA controller authenticates to Alibaba Cloud to manage worker ECS instances.
-It resolves a credential in this order (`pkg/client/capi.go` `resolveCredential`):
+For opt-in workload identity see [OIDC and STS](OIDC.md). Otherwise it resolves a credential in this order (`pkg/client/capi.go` `resolveCredential`):
 
 1. **Explicit ECS RAM role** — env `ALIBABA_CLOUD_ECS_METADATA=<role-name>`.
 2. **RAM RoleArn (AssumeRole)** — env `ALIBABA_CLOUD_ROLE_ARN` together with a base
@@ -16,14 +16,6 @@ It resolves a credential in this order (`pkg/client/capi.go` `resolveCredential`
 
 The resolved mode (never the secret) is logged once at startup
 (`Resolved Alibaba Cloud credential mode`).
-
-> **Workload identity (RRSA/OIDC).** The mature equivalent of AWS IRSA —
-> exchanging a projected ServiceAccount OIDC token for a scoped role with no static
-> key at all — is **not** wired up: the vendored `alibaba-cloud-sdk-go` (v1.61) has
-> no OIDC/AssumeRoleWithOIDC signer. **RoleArn AssumeRole (option 2) is the closest
-> supported hardening**: the only long-lived key is a minimal `sts:AssumeRole`
-> identity, and the working credential is short-lived + auto-rotated. Full RRSA
-> would need the `credentials-go` library + STS plumbing (future work).
 
 ### RAM RoleArn (AssumeRole) setup
 
