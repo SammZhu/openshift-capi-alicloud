@@ -36,11 +36,16 @@
           - "{{ output.path }}/image"
           - --cache-dir
           - "{{ candidate_cache }}"
+          - --cache-backend
+          - memory
+          - --skip-version-check
+          - --disable-telemetry
           - --offline-scan
           - --skip-db-update
           - --skip-java-db-update
           - --skip-check-update
           - --scanners=vuln,secret
+          - --image-config-scanners=secret
           - --list-all-pkgs
           - --format=json
           - --ignorefile=/dev/null

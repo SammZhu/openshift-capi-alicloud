@@ -28,6 +28,9 @@ jobs:
           python3 -m pip install 'ansible-core>=2.18,<2.19'
           ansible-playbook -i localhost, ansible/verify-candidate.yml -e "expected_source=$GITHUB_SHA"
 
+      - name: Verify candidate OCI contract without publishing
+        run: python3 -B ansible/test_oci.py
+
       - name: Check platform release proposal
         run: python3 hack/test-platform-release.py
 

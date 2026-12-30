@@ -16,6 +16,7 @@
       GOTOOLCHAIN: local
       GOENV: "off"
       GOFLAGS: ""
+      GODEBUG: ""
       GOEXPERIMENT: ""
       GIT_NO_REPLACE_OBJECTS: "1"
   tasks:
@@ -44,6 +45,11 @@
           - source_state.results[0].stdout == expected_source
           - source_state.results[1].stdout == ''
           - source_state.results[2].stdout in ['https://github.com/SammZhu/openshift-capi-alicloud.git', 'git@github.com:SammZhu/openshift-capi-alicloud.git']
+    - name: Require candidate output outside the source tree
+      ansible.builtin.assert:
+        that:
+          - (candidate_parent | realpath) != (repo | realpath)
+          - not (candidate_parent | realpath).startswith((repo | realpath) ~ '/')
     - name: Allocate a new private directory for this invocation
       ansible.builtin.tempfile:
         state: directory
