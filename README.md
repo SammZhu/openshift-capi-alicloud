@@ -110,7 +110,7 @@ ansible-playbook -i localhost, ansible/verify-oidc.yml
 
 Without OIDC settings the [legacy order](docs/RAM-POLICY.md) remains explicit
 ECS role, RoleArn AssumeRole with a base key, static key, then ECS metadata
-discovery. OIDC rejects mixed credentials. Use inline Ignition for this pilot.
+discovery. OIDC rejects mixed credentials. Inline Ignition remains the default. See [optional OIDC OSS offload](docs/OIDC.md#optional-ignition-offload-p24) for oversized data.
 
 ## Architecture
 

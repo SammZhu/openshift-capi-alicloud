@@ -128,7 +128,7 @@ type oidcProvider struct {
 	now       func() time.Time
 	client    *http.Client
 	cached    credentials.Credentials
-	refreshAt time.Time
+	expiresAt time.Time
 }
 
 var _ credentials.CredentialsProvider = (*oidcProvider)(nil)
@@ -136,15 +136,24 @@ var _ credentials.CredentialsProvider = (*oidcProvider)(nil)
 func (*oidcProvider) GetProviderName() string { return "oidc" }
 
 func (p *oidcProvider) GetCredentials() (*credentials.Credentials, error) {
+	return p.forWindow(refreshWindow)
+}
+
+// forWindow returns a copy. Signed URLs keep using this session even
+// when a different reconcile refreshes the controller cache.
+func (p *oidcProvider) forWindow(window time.Duration) (*credentials.Credentials, error) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if !p.now().Before(p.refreshAt) {
+	if !p.now().Add(window).Before(p.expiresAt) {
 		next, expiry, err := p.exchange()
 		if err != nil {
 			return nil, err
 		}
 		p.cached = next
-		p.refreshAt = expiry.Add(-refreshWindow)
+		if !expiry.After(p.now().Add(window)) {
+			return nil, errors.New("insufficient STS lifetime for Ignition")
+		}
+		p.expiresAt = expiry
 	}
 	copy := p.cached
 	return &copy, nil

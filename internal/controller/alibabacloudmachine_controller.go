@@ -828,6 +828,9 @@ func (r *AlibabaCloudMachineReconciler) maybeOffloadUserData(
 
 	key := ignitionObjectKey(cluster, m)
 	expiry := time.Duration(store.ExpirySeconds) * time.Second
+	if int(expiry/time.Second) != store.ExpirySeconds {
+		return "", newTerminalError("InvalidExpiry", "Ignition expiry overflows duration")
+	}
 	url, err := c.PutIgnitionObject(alibabaClient.IgnitionStoreParams{
 		Bucket:   store.OSSBucket,
 		Endpoint: store.OSSEndpoint,

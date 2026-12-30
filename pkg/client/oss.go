@@ -43,8 +43,8 @@ func ossEndpointFor(endpoint, region string) string {
 // OSS offload requires AccessKey credentials in the environment; a bare ECS
 // RAM-role credential is not wired here.
 func (c *alibabacloudClient) newOSSClient(endpoint, region string) (*oss.Client, error) {
-	if oidcSelected() {
-		return nil, fmt.Errorf("OSS ignition offload is unavailable in OIDC mode")
+	if c.oidc != nil || oidcSelected() {
+		return nil, fmt.Errorf("legacy OSS credentials disabled in OIDC mode")
 	}
 	ak := firstNonEmpty("ALIBABA_CLOUD_ACCESS_KEY_ID", "ALIBABACLOUD_ACCESS_KEY_ID")
 	sk := firstNonEmpty("ALIBABA_CLOUD_ACCESS_KEY_SECRET", "ALIBABACLOUD_ACCESS_KEY_SECRET")
@@ -58,6 +58,9 @@ func (c *alibabacloudClient) newOSSClient(endpoint, region string) (*oss.Client,
 // GET URL the booting node can fetch without credentials. The upload overwrites
 // any existing object at the key, so retries are idempotent.
 func (c *alibabacloudClient) PutIgnitionObject(p IgnitionStoreParams) (string, error) {
+	if c.oidc != nil {
+		return c.oidc.putIgnition(p)
+	}
 	cli, err := c.newOSSClient(p.Endpoint, p.RegionID)
 	if err != nil {
 		return "", err
@@ -84,6 +87,9 @@ func (c *alibabacloudClient) PutIgnitionObject(p IgnitionStoreParams) (string, e
 // best-effort cleanup on machine deletion; an OSS bucket lifecycle rule on the
 // key prefix is the authoritative backstop against leaks.
 func (c *alibabacloudClient) DeleteIgnitionObject(p IgnitionStoreParams) error {
+	if c.oidc != nil {
+		return c.oidc.deleteIgnition(p)
+	}
 	cli, err := c.newOSSClient(p.Endpoint, p.RegionID)
 	if err != nil {
 		return err

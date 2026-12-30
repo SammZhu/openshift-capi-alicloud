@@ -277,7 +277,9 @@ func NewCAPIClient(_ runtimeclient.Client, regionID string) (Client, error) {
 		return nil, err
 	}
 
+	rotating, _ := cred.(*oidcProvider)
 	return &alibabacloudClient{
+		oidc:      rotating,
 		ecsClient: ecsClient,
 		vpcClient: vpcClient,
 		slbClient: slbClient,
@@ -663,6 +665,9 @@ func (c *alibabacloudClient) CreateECSInstance(params CreateInstanceParams) (*Cr
 	var resp *ecs.RunInstancesResponse
 	err = retryThrottled("RunInstances", func() (e error) {
 		resp, e = c.ecsClient.RunInstances(req)
+		if c.oidc != nil && e != nil {
+			e = safeCreateError(e)
+		}
 		return e
 	})
 	if err != nil {

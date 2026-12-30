@@ -1,4 +1,4 @@
-# CAPA workload identity (P2.3 source build)
+# CAPA workload identity (P2.4 source build)
 
 This is an offline integration candidate. The default manifest, v0.1.26 image,
 OLM bundle, installer and existing Secret remain unchanged. Do not use the
@@ -63,12 +63,54 @@ token file. Idle replicas do not refresh. Failure stops signing and the next
 request retries. There is no AK, metadata or stale-credential fallback.
 Keep SDK HTTP tracing disabled and never collect JWTs, signed URLs or session credentials.
 
-Inline Ignition uses the existing base64 user-data threshold (default 16384
-bytes). Oversized payloads need a separate OSS workflow. OIDC blocks that
-upload and delete path before accessing legacy keys. Drain outstanding
-offloads and check lifecycle cleanup before switching. A future adapter
-needs scoped object access and a download window within the remaining STS
-lifetime. Refresh cannot extend a [previously signed URL](https://help.aliyun.com/zh/oss/user-guide/how-to-obtain-the-url-of-a-single-object-or-the-urls-of-multiple-objects/).
+## Optional Ignition offload (P2.4)
+
+Inline Ignition still uses the base64 threshold (default 16384 bytes).
+Legacy OSS continues using the AccessKey environment and its one-hour
+default. For OIDC use a P2.4 image and the reviewed worker-v2 plan
+from alibaba-openshift (docs/OIDC-P2.md). The sample patch remains inline
+by default. Set these extra manager environment variables from the plan
+only when offload is needed.
+
+| Variable | Example (synthetic) |
+| --- | --- |
+| CAPA_IGNITION_BUCKET | ocp-ignition-22222222-2222-2222-2222-222222222222 |
+| CAPA_IGNITION_REGION | cn-wulanchabu |
+| CAPA_IGNITION_PREFIX | capi-ignition/demo/capa-workers/ |
+
+The bucket suffix is AlibabaCloudCluster.metadata.uid. Use its name and
+the machine namespace in the prefix, including the final slash.
+Set AlibabaCloudCluster.spec.ignitionStorage.ossBucket to this dedicated
+private bucket and expirySeconds to 1800. Leave ossEndpoint empty.
+Both the manager and booting node must reach the regional internal HTTPS
+endpoint. Other endpoints, mismatched status references and out-of-prefix
+keys are rejected. Restrict edits to Cluster, Machine and bootstrap Secrets.
+Keep normal Kubernetes API token projection separate.
+
+The controller reuses the STS cache for OSS V4 PUT, signed GET and DELETE.
+A zero expiry requests 1800 seconds in OIDC mode, overriding the legacy
+3600-second default described in the CRD. Explicit TTL must be 60–3299
+seconds and leave **more than five minutes** before session expiry. Short
+STS sessions require shorter URLs. Before upload and again before signing,
+the provider refreshes if the remaining lifetime cannot cover TTL plus
+300 seconds. An insufficient fresh session fails closed. For the normal
+one-hour session and 30-minute URL this threshold is 35 minutes.
+
+The signed URL contains a temporary security token. Treat the entire
+Ignition pointer and ECS user-data as secrets. Never collect them in
+logs or events. The node verifies the existing SHA-512 digest. Refresh
+cannot extend a [previously signed URL](https://help.aliyun.com/zh/oss/user-guide/how-to-obtain-the-url-of-a-single-object-or-the-urls-of-multiple-objects/).
+If the node misses its window, investigate boot delay and use a reviewed
+Machine replacement. Reconcile retries use the same deterministic key.
+Keep the dedicated one-day prefix rule after revocation to handle failed
+uploads, interrupted creates and best-effort delete failures. Drain old
+references before changing the bucket, scope or credential mode.
+
+The Ansible check also runs real OSS SDK signing with an in-memory HTTP
+transport, tests refresh across upload, wrong destinations, failure
+redaction and deletion. No live OSS, ECS or node boot has been verified.
+
+## Rollout and recovery
 
 Before rollout preserve the old image and Pod template plus its Secret.
 Validate webhook readiness, a permitted read, denial for another SA,

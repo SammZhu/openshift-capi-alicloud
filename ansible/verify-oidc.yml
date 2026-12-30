@@ -38,7 +38,7 @@
           - -v
           - -mod=readonly
           - -run
-          - '^(TestOIDC|TestResolveCredential|TestCredentialSource)'
+          - '^(TestOIDC|TestLegacyIgnitionOSS|TestResolveCredential|TestCredentialSource)'
           - ./pkg/client
       environment:
         GOPROXY: "off"
@@ -50,6 +50,10 @@
       ansible.builtin.assert:
         that: "('--- PASS: ' ~ item ~ ' (') in suite.stdout"
       loop:
+        - TestLegacyIgnitionOSS
+        - TestOIDCIgnitionBoundary
+        - TestOIDCIgnitionRotation
+        - TestOIDCIgnitionErrors
         - TestOIDCDeployment
         - TestOIDCConfig
         - TestOIDCController

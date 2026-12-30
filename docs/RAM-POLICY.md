@@ -104,12 +104,12 @@ If `AttachInstanceRamRole` is used to give workers a role (for CCM/CSI), also gr
 
 When `AlibabaCloudCluster.spec.ignitionStorage` is set, the controller offloads
 oversized worker Ignition to OSS and hands the instance a presigned pointer. Grant,
-**scoped to that one bucket**:
+**scoped to one account, bucket and machine namespace**. For OIDC use the [P2.4 binding and expiry checks](OIDC.md#optional-ignition-offload-p24).
 
 ```json
 { "Effect": "Allow",
   "Action": ["oss:PutObject", "oss:GetObject", "oss:DeleteObject"],
-  "Resource": ["acs:oss:*:*:<ignition-bucket>/*"] }
+  "Resource": ["acs:oss:*:<account>:<ignition-bucket>/capi-ignition/<infra-name>/<machine-namespace>/*.ign"] }
 ```
 
 ## Not the controller's job
