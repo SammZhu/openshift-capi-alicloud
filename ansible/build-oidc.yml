@@ -1,0 +1,110 @@
+---
+- name: Build an isolated CAPA OCI layout without a registry
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    repo: "{{ playbook_dir | dirname }}"
+    mode: "{{ candidate_mode | default('build') }}"
+    offline_go:
+      CGO_ENABLED: "0"
+      GOOS: linux
+      GOARCH: amd64
+      GOAMD64: v1
+      GOPROXY: "off"
+      GOWORK: "off"
+      GOTOOLCHAIN: local
+      GOENV: "off"
+      GOFLAGS: ""
+      GODEBUG: ""
+      GOEXPERIMENT: ""
+      GIT_NO_REPLACE_OBJECTS: "1"
+  tasks:
+    - name: Require reviewed source and public CA bundle
+      ansible.builtin.assert:
+        that:
+          - not ansible_check_mode and mode in ['build', 'scan']
+          - expected_source is match('^[0-9a-f]{40}\Z')
+          - candidate_ca is match('^/')
+          - candidate_ca_sha256 is match('^[0-9a-f]{64}\Z')
+          - candidate_parent is match('^/')
+    - name: Check tracked and untracked sources and upstream identity
+      ansible.builtin.command:
+        argv: "{{ ['git'] + item }}"
+        chdir: "{{ repo }}"
+      loop:
+        - [rev-parse, HEAD]
+        - [status, --porcelain, --untracked-files=all]
+        - [remote, get-url, origin]
+      register: source_state
+      no_log: true
+      changed_when: false
+    - name: Reject wrong revision origin or dirty checkout
+      ansible.builtin.assert:
+        that:
+          - source_state.results[0].stdout == expected_source
+          - source_state.results[1].stdout == ''
+          - source_state.results[2].stdout in ['https://github.com/SammZhu/openshift-capi-alicloud.git', 'git@github.com:SammZhu/openshift-capi-alicloud.git']
+    - name: Require candidate output outside the source tree
+      ansible.builtin.assert:
+        that:
+          - (candidate_parent | realpath) != (repo | realpath)
+          - not (candidate_parent | realpath).startswith((repo | realpath) ~ '/')
+    - name: Allocate a new private directory for this invocation
+      ansible.builtin.tempfile:
+        state: directory
+        path: "{{ candidate_parent }}"
+        prefix: capa-oidc-
+      register: output
+    - name: Export only the exact commit
+      ansible.builtin.command:
+        argv: [git, archive, --format=tar, "--output={{ output.path }}/source.tar", "{{ expected_source }}"]
+        chdir: "{{ repo }}"
+      environment: "{{ offline_go }}"
+      changed_when: true
+    - name: Create isolated compilation directory
+      ansible.builtin.file:
+        path: "{{ output.path }}/src"
+        state: directory
+        mode: "0700"
+    - name: Extract committed inputs
+      ansible.builtin.command:
+        argv: [tar, -xf, ../source.tar]
+        chdir: "{{ output.path }}/src"
+      changed_when: true
+    - name: Validate cached dependencies and compile the reviewed Linux executable
+      ansible.builtin.command:
+        argv: "{{ item }}"
+        chdir: "{{ output.path }}/src"
+      loop:
+        - [go, mod, verify]
+        - [go, version]
+        - [go, build, -mod=readonly, -trimpath, -buildvcs=false, -ldflags,
+           "-s -w -X github.com/SammZhu/openshift-capi-alicloud/pkg/version.Raw=v0.0.0-oidc.{{ expected_source }}",
+           -o, ../manager, ./cmd/main.go]
+      register: compile_steps
+      environment: "{{ offline_go }}"
+      changed_when: true
+      no_log: true
+    - name: Assemble one nonroot OCI image from the executable and public certificates
+      ansible.builtin.command:
+        argv: ["{{ ansible_playbook_python }}", -I, src/ansible/oci_image.py, image, manager,
+               "{{ candidate_ca }}", "{{ candidate_ca_sha256 }}", "{{ expected_source }}"]
+        chdir: "{{ output.path }}"
+      register: built
+      changed_when: true
+      no_log: true
+    - name: Record build identity separately from scan approval
+      ansible.builtin.set_fact:
+        image: "{{ built.stdout | from_json | combine({'go': compile_steps.results[1].stdout}) }}"
+    - name: Save the unapproved build record
+      ansible.builtin.copy:
+        dest: "{{ output.path }}/build.json"
+        content: "{{ image | to_nice_json }}"
+        mode: "0600"
+    - name: Show local output directory and manifest digest
+      ansible.builtin.debug:
+        msg: "{{ output.path }} · {{ image.digest }} · build only until scan passes"
+    - name: Run the offline security gate
+      ansible.builtin.include_tasks: scan-oidc.yml
+      when: mode == 'scan'

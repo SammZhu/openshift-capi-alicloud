@@ -1,0 +1,87 @@
+---
+- name: Require an approved offline Trivy installation
+  ansible.builtin.assert:
+    that:
+      - candidate_trivy is match('^/') and candidate_cache is match('^/')
+      - candidate_trivy_sha256 is match('^[0-9a-f]{64}\Z')
+      - candidate_db_sha256 is match('^[0-9a-f]{64}\Z')
+- name: Verify scanner and vulnerability database bytes
+  ansible.builtin.stat:
+    path: "{{ item.path }}"
+    checksum_algorithm: sha256
+  register: verified
+  failed_when: not verified.stat.isreg or verified.stat.checksum != item.digest
+  loop:
+    - {path: "{{ candidate_trivy }}", digest: "{{ candidate_trivy_sha256 }}"}
+    - {path: "{{ candidate_cache }}/db/trivy.db", digest: "{{ candidate_db_sha256 }}"}
+- name: Reject missing future or stale database metadata
+  ansible.builtin.assert:
+    that: db_updated | candidate_recent
+  vars:
+    db_updated: "{{ (lookup('file', candidate_cache + '/db/metadata.json') | from_json).UpdatedAt }}"
+- name: Isolate raw scanner output and remove it on every exit
+  no_log: true
+  block:
+    - name: Scan only the local OCI directory without updates or result reuse
+      ansible.builtin.command:
+        chdir: "{{ output.path }}"
+        argv:
+          - env
+          - -i
+          - "HOME={{ output.path }}"
+          - TRIVY_DISABLE_TELEMETRY=true
+          - "{{ candidate_trivy }}"
+          - image
+          - --input
+          - "{{ output.path }}/image"
+          - --cache-dir
+          - "{{ candidate_cache }}"
+          - --cache-backend
+          - memory
+          - --skip-version-check
+          - --disable-telemetry
+          - --offline-scan
+          - --skip-db-update
+          - --skip-java-db-update
+          - --skip-check-update
+          - --scanners=vuln,secret
+          - --image-config-scanners=secret
+          - --list-all-pkgs
+          - --format=json
+          - --ignorefile=/dev/null
+          - --output=scan.private.json
+      changed_when: false
+    - name: Verify scan target coverage and policy
+      ansible.builtin.assert:
+        that: lookup('file', output.path + '/scan.private.json', allow_unsafe=false) | from_json | candidate_scan(image)
+    - name: Hash the report without disclosing findings
+      ansible.builtin.stat:
+        path: "{{ output.path }}/scan.private.json"
+        checksum_algorithm: sha256
+      register: report
+  always:
+    - name: Discard sensitive raw output
+      ansible.builtin.file:
+        path: "{{ output.path }}/scan.private.json"
+        state: absent
+- name: Write evidence only after a successful gate
+  ansible.builtin.copy:
+    dest: "{{ output.path }}/candidate.json"
+    mode: "0600"
+    content: "{{ image | combine({'scan': summary}) | to_nice_json }}"
+  vars:
+    summary:
+      policy: trivy-go-high-critical-unknown-secrets-v1
+      scanner: "{{ candidate_trivy_sha256 }}"
+      database: "{{ candidate_db_sha256 }}"
+      updated: "{{ (lookup('file', candidate_cache + '/db/metadata.json') | from_json).UpdatedAt }}"
+      report: "{{ report.stat.checksum }}"
+      checked: "{{ now(utc=true, fmt='%Y-%m-%dT%H:%M:%SZ') }}"
+- name: Calculate independent review reference
+  ansible.builtin.stat:
+    path: "{{ output.path }}/candidate.json"
+    checksum_algorithm: sha256
+  register: record
+- name: Show the evidence digest for review
+  ansible.builtin.debug:
+    msg: "candidate.json SHA256 {{ record.stat.checksum }}"

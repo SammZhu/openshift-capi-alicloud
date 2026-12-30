@@ -140,8 +140,7 @@ const (
 //     ALIBABA_CLOUD_ACCESS_KEY_{ID,SECRET}. The base key needs only
 //     sts:AssumeRole; the SDK assumes the scoped role and auto-refreshes its
 //     short-lived STS token. Optional ALIBABA_CLOUD_ROLE_SESSION_NAME /
-//     ALIBABA_CLOUD_ROLE_SESSION_EXPIRATION. Closest to a workload-identity
-//     story this SDK supports (it has no OIDC/RRSA signer).
+//     ALIBABA_CLOUD_ROLE_SESSION_EXPIRATION.
 //  3. Static AccessKey — env ALIBABA_CLOUD_ACCESS_KEY_{ID,SECRET} (or the older
 //     ALIBABACLOUD_* spelling). Explicit opt-in for dev / non-ECS. NOT rotated:
 //     changing it requires restarting the controller.
@@ -157,6 +156,9 @@ func resolveCredential() auth.Credential {
 // CredentialSource returns a secret-free description of the credential mode the
 // controller will use, for startup observability (G6).
 func CredentialSource() string {
+	if oidcSelected() {
+		return "OIDC AssumeRoleWithOIDC"
+	}
 	_, src := resolveCredentialFrom(os.Getenv)
 	return src
 }
@@ -232,8 +234,12 @@ func roleSessionExpirationFrom(getenv func(string) string) int {
 }
 
 // NewCAPIClient creates an Alibaba Cloud Client suitable for CAPI controllers.
-// Credentials are resolved from environment / RAM-role (see resolveCredential).
+// controllerCredential selects OIDC or the unchanged legacy resolver.
 func NewCAPIClient(_ runtimeclient.Client, regionID string) (Client, error) {
+	cred, err := controllerCredential()
+	if err != nil {
+		return nil, err
+	}
 	sdkConfig := &sdk.Config{
 		UserAgent: machineProviderUserAgent,
 		Scheme:    "HTTPS",
@@ -250,8 +256,6 @@ func NewCAPIClient(_ runtimeclient.Client, regionID string) (Client, error) {
 	if applyApsaraOverrides(sdkConfig, regionID) {
 		klog.V(2).Infof("alibaba: Apsara overrides active for region %s", regionID)
 	}
-
-	cred := resolveCredential()
 
 	ecsClient, err := ecs.NewClientWithOptions(regionID, sdkConfig, cred)
 	if err != nil {
@@ -273,7 +277,9 @@ func NewCAPIClient(_ runtimeclient.Client, regionID string) (Client, error) {
 		return nil, err
 	}
 
+	rotating, _ := cred.(*oidcProvider)
 	return &alibabacloudClient{
+		oidc:      rotating,
 		ecsClient: ecsClient,
 		vpcClient: vpcClient,
 		slbClient: slbClient,
@@ -659,6 +665,9 @@ func (c *alibabacloudClient) CreateECSInstance(params CreateInstanceParams) (*Cr
 	var resp *ecs.RunInstancesResponse
 	err = retryThrottled("RunInstances", func() (e error) {
 		resp, e = c.ecsClient.RunInstances(req)
+		if c.oidc != nil && e != nil {
+			e = safeCreateError(e)
+		}
 		return e
 	})
 	if err != nil {

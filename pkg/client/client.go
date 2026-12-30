@@ -191,6 +191,7 @@ type Client interface {
 }
 
 type alibabacloudClient struct {
+	oidc      *oidcProvider
 	ecsClient *ecs.Client
 	vpcClient *vpc.Client
 	slbClient *slb.Client

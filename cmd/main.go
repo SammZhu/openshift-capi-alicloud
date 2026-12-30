@@ -85,6 +85,10 @@ func main() {
 	setupLog := ctrl.Log.WithName("setup")
 
 	setupLog.Info("Starting cluster-api-provider-alibaba", "version", version.Version.String())
+	if err := alibabaClient.ValidateCredentialMode(); err != nil {
+		setupLog.Error(err, "Invalid controller credential configuration")
+		os.Exit(1)
+	}
 	setupLog.Info("Resolved Alibaba Cloud credential mode", "source", alibabaClient.CredentialSource())
 
 	mgr, err := ctrl.NewManager(ctrl.GetConfigOrDie(), ctrl.Options{
