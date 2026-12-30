@@ -186,7 +186,7 @@ jobs:
       - name: Push container image
         id: publish
         # This source-only merge must build without changing registry tags.
-        if: github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[local-image-only] Merge OIDC PR #40')
+        if: github.ref != 'refs/heads/main' || !startsWith(github.event.head_commit.message, '[local-image-only] Merge OIDC PR-40')
         env:
           REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
           REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD }}
