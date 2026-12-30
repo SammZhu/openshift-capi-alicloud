@@ -79,5 +79,5 @@ executable and scan report each have different digests.
 
 Retain only image/ and candidate.json for the operator. Keep the lock outside
 that directory. Do not commit binaries, raw reports or credential material.
-Use the [operator verification and Phase 08 guide](https://github.com/SammZhu/alibaba-openshift/blob/feat/p2-component-ram-roles/docs/OIDC-CANDIDATE.md).
+Use the [operator verification and Phase 08 guide](https://github.com/SammZhu/alibaba-openshift/blob/1f430f3ac4afe1b0d1b2d155f0ac80b79ca737dd/docs/OIDC-CANDIDATE.md).
 A separate release review is required before any distribution or live rollout.

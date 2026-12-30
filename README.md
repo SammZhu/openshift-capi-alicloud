@@ -99,8 +99,8 @@ In this mode:
 
 ### Authentication (since v0.1.2)
 
-This branch adds opt-in [projected OIDC and STS credentials](docs/OIDC.md)
-for the controller. The released v0.1.26 image and the default Deployment
+The controller supports opt-in [projected OIDC and STS credentials](docs/OIDC.md)
+in source builds. The released v0.1.26 image and the default Deployment
 still use the existing Secret installation path. Run the offline check
 from the source root with a populated Go module cache.
 
